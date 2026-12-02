@@ -361,7 +361,7 @@ const CONFIG = {
   plankton: 240, planktonEnergy: 3, handCatchBud: 12, silt: { k: 0.5, low: 2 }, treeBuds: [1, 1.6, 2.2], treeCapShare: 0.9, planktonRadius: 3.2,
   // plankton swarms (P-41): from stage `from` a few bright swarms drift through each season; hand catches pay `worth` x the next branch bud, polyps `polypShare` of that
   swarm: { from: 2, perSeason: [2, 2, 3, 3], life: 15, count: 26, worth: 0.032, polypShare: 0.25, warn: 4, speed: 36, spread: 55, first: 120, toasts: 3 },
-  bloomFirst: 6, bloomInterval: 50, bloomSize: 45, bloomSpread: 70, bloomMinPlayerDist: 800, bloomFloorClear: 350,
+  bloomFirst: 6, bloomInterval: 50, bloomToasts: 3, bloomSize: 45, bloomSpread: 70, bloomMinPlayerDist: 800, bloomFloorClear: 350,
   // energy
   startEnergy: 30, maxEnergy: 100, capBudMult: 2.5, crowdDiv: 200, upkeep: 0.02, upkeepStage: 2, anemoneUpkeep: 1.5, starveEvery: 5, starveHp: 1, swimDrain: 0.35, sunRate: 0.17, emptySpeedFactor: 0.4,
   // larva
@@ -792,7 +792,7 @@ function stageUp(n) {
 }
 const track = { lit: -1, sel: -1, hover: -1, last: '' };
 const islandSvg = (w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24"><path d="M2 19c3-6 7-8 10-8s7 2 10 8z" fill="#f3d9a0"/><path d="M0 21c4-2 7 1 12 0s8-2 12 0v3H0z" fill="#5aa9c8"/><path d="M12 11c0-3 0-5 1-7" stroke="#8a6a3a" stroke-width="1.5" fill="none"/><path d="M13 4c-2-2-5-1-6 1 2-1 4 0 6-1zM13 4c2-2 5-1 6 1-2-1-4 0-6-1zM13 4c0-2 2-3 3-3-1 1-1 2-3 3z" fill="#4caf7a"/></svg>`;
-const glHtml = (g, full) => { const c = Math.min(g.cur(), g.need), met = g.cur() >= g.need; const lb = full ? (g.full ? g.full() : g.label) : g.short || g.label; return `<div class="gl${met ? ' met' : ''}" title="${lb}"><div class="t"><span>${lb}</span><b>${c}/${g.need}</b></div><div class="b"><i style="width:${c / g.need * 100}%"></i></div>${full && g.detail ? `<div class="gd">${g.detail()}</div>` : ''}</div>`; };
+const glHtml = (g, full) => { const c = Math.min(g.cur(), g.need), met = g.cur() >= g.need; const lb = full ? (g.full ? g.full() : g.label) : g.short || g.label; return `<div class="gl${met ? ' met' : ''}" title="${g.full ? g.full() : g.label}"><div class="t"><span>${lb}</span><b>${c}/${g.need}</b></div><div class="b"><i style="width:${c / g.need * 100}%"></i></div>${full && g.detail ? `<div class="gd">${g.detail()}</div>` : ''}</div>`; };
 function renderTrack() {
   const el = document.getElementById('track'), R = game.goals.stage;
   let h = '<div class="line">';
@@ -1660,7 +1660,7 @@ function maybeBloom() {
       if (!isRock(Math.floor(px / CELL), Math.floor(py / CELL))) game.plankton.push(mkPlankton(px, py, true));
     }
     game.bloom.next = game.time + CONFIG.bloomInterval;
-    toast(`A plankton bloom glimmers to the ${x > p.x ? 'east' : 'west'}`);
+    if ((game.bloom.told = (game.bloom.told || 0) + 1) <= CONFIG.bloomToasts) toast(`A plankton bloom glimmers to the ${x > p.x ? 'east' : 'west'}`);   // after the first few, the edge arrow points the way
     return;
   }
   game.bloom.next = game.time + 5;
@@ -2238,11 +2238,12 @@ function spawnClowns() {
     for (let k = 0; k < 30 && blockedAt(x, y, 7, ''); k++) y -= 30;
     game.clown.fish.push({ x, y: Math.max(60, y), vx: 0, vy: 0, head: dir > 0 ? Math.PI : 0, mode: 'home', cool: 0, seed: Math.random() * 10, orbit: i * Math.PI });
   }
+  const back = !!game.fguide.met.clown;
   clownRec(); game.res.clownBroken = 0; syncSpecies();
   sfx('clown');
   const cf = game.clown.fish, v = game.view, mx = cf.reduce((a, f) => a + f.x, 0) / cf.length, my = cf.reduce((a, f) => a + f.y, 0) / cf.length;
   if (cf.every(f => { const q = worldToScreen(f.x, f.y); return q.x < 0 || q.x > v.w || q.y < 0 || q.y > v.h; })) game.nudge = { x: mx, y: my, t: 0, life: CONFIG.moments.nudgeSecs };   // only when they arrive off screen
-  toast('A pair of clownfish moved in. Species: ' + game.species.length);
+  toast(back ? 'The clownfish are back' : 'A pair of clownfish moved in. Species: ' + game.species.length);
 }
 function spawnClownPair() {   // a second clown pair swims in to another healthy anemone
   const an = anemones().filter(anemoneOK)[1]; if (!an) return;
@@ -2501,12 +2502,13 @@ function spawnRes(kind, h, dev) {
     t: 0, threatAt: -999, seen: -999, job: 0, tm: 0, tm2: 0, act: null, trail: [], pos: 0, alpha: 1 };
   if (kind === 'turtle') { r.visitor = true; r.hap = r.hapT = 100; }
   R.list.push(r); if (h) h.res.push(r);
+  const seen = !!game.fguide.met[kind];   // met before (every resident has a field guide page, and it is saved)
   fgMeet(kind);
-  const first = resN(kind) === 1;
-  r.first = first;
+  const only = resN(kind) === 1, K = RES[kind];
+  r.first = only && !seen;   // the new species moment (banner) only the first time a kind ever comes
   syncSpecies();
-  const K = RES[kind];
-  toast(first ? `${K.plural} swim in` : `More ${K.plural.toLowerCase()} swim in`);
+  if (r.first) toast(`${K.plural} swim in`);
+  else if (only) toast(`${K.plural} are back`);   // the kind had all left; more of a kind already here come in quietly
   return r;
 }
 function arrived(r) {   // the new species moment, at the new home
@@ -4042,6 +4044,7 @@ const toastQueue = [];
 function toast(msg, now) {
   if (game.tree.open && !now) { toastQueue.push(msg); if (toastQueue.length > 6) toastQueue.shift(); return; }
   const box = document.getElementById('toasts');
+  for (const o of box.children) if (o.textContent === msg && !o.classList.contains('out')) return;   // the same words are already on screen
   const el = document.createElement('div'); el.className = 'toast' + (now ? ' now' : ''); el.textContent = msg;
   box.appendChild(el);
   while (box.children.length > 5) box.removeChild(box.firstChild);
