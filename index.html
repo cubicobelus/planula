@@ -162,7 +162,7 @@
   .gl .b { height: 3px; margin-top: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; } .gl .b i { display: block; height: 100%; background: #8fc4dc; width: 0; transition: width 0.3s; }
   .gl.met .t, .gl.met .t b { color: #8ff0c0; } .gl.met .b i { background: #7be3b0; }
   #stcard { position: fixed; z-index: 35; display: none; width: 230px; box-sizing: border-box; padding: 9px 12px; border-radius: 10px; background: rgba(4, 22, 40, 0.94); border: 1px solid rgba(150, 220, 240, 0.25); color: #d6f2ff; font-size: 12px; line-height: 1.45; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); pointer-events: none; }
-  #stcard h4 { margin: 0 0 2px; font-size: 14px; color: #ffe3d3; } #stcard p { margin: 0 0 5px; color: #bcdbe8; } #stcard .gl { margin-top: 4px; } #stcard .k { margin-top: 5px; color: #9cc5d6; } #stcard .k b { color: #ffe3d3; font-weight: 600; } #stcard .soon { color: #8aa0b2; font-style: italic; }
+  #stcard h4 { margin: 0 0 2px; font-size: 14px; color: #ffe3d3; } #stcard p { margin: 0 0 5px; color: #bcdbe8; } #stcard .gl { margin-top: 4px; } #stcard .gd { margin-top: 2px; font-size: 11px; color: #9cc5d6; white-space: normal; } #stcard .gd .ok { color: #8ff0c0; } #stcard .k { margin-top: 5px; color: #9cc5d6; } #stcard .k b { color: #ffe3d3; font-weight: 600; } #stcard .soon { color: #8aa0b2; font-style: italic; }
   #banner { position: fixed; left: 0; right: 0; top: 14%; z-index: 25; display: flex; justify-content: center; text-align: center; pointer-events: none; opacity: 0; color: #fff3d6; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6), 0 0 30px rgba(255, 210, 150, 0.6); }
   #banner .bn { padding: 10px 28px 14px; max-width: 90vw; box-sizing: border-box; background: rgba(2, 16, 32, 0.55); border: 1px solid rgba(150, 220, 240, 0.14); border-radius: 16px; backdrop-filter: blur(6px); }
   #banner h1 { margin: 0; font-size: 64px; font-weight: 700; letter-spacing: 0.06em; } #banner p { margin: 6px 0 0; font-size: 18px; color: #ffe3d3; }
@@ -750,6 +750,8 @@ function patchCount() {
 // coral types with at least typeMinPolyps live polyps each (the anemone does not count)
 function typeCount() { const n = {}; for (const p of game.polyps) if (!p.dead) { const t = typeOf(p); if (t !== 'anemone') n[t] = (n[t] || 0) + 1; } return Object.values(n).filter(v => v >= CONFIG.typeMinPolyps).length; }
 const typeCounts = () => { const n = {}; for (const p of game.polyps) if (!p.dead) n[typeOf(p)] = (n[typeOf(p)] || 0) + 1; return n; };   // live polyps per coral type, anemones included
+// stage card line under Coral types: live polyps per type, the ones that count in green
+const typeDetail = () => { const tc = typeCounts(), m = CONFIG.typeMinPolyps; const l = CONFIG.typeOrder.filter(t => t !== 'anemone' && tc[t]).map(t => `<span${tc[t] >= m ? ' class="ok"' : ''}>${TYPE_NAME[t]} ${tc[t]}</span>`); return (l.length ? l.join(', ') : 'No coral yet') + '. Anemones do not count.'; };
 const STAGES = [
   { name: 'Polyp', desc: 'You have settled on the rock and can feed and bud.', opens: 'Feeding and budding',
     goals: [{ label: 'Settle', cur: () => game.progress.settled ? 1 : 0, need: 1 }] },
@@ -758,7 +760,7 @@ const STAGES = [
   { name: 'Reef', desc: 'Many polyps on several rocks, with new species moving in.', opens: 'Tier 2 ideas, more habitats and a bigger income',
     goals: [{ label: 'Polyps', cur: () => game.polyps.length, need: CONFIG.stageReefPolyps },
             { label: 'Rock patches', cur: patchCount, need: CONFIG.stageReefPatches },
-            { label: 'Coral types', cur: typeCount, need: CONFIG.stageReefTypes },
+            { label: 'Coral types', full: () => `Coral types (${CONFIG.typeMinPolyps}+ each)`, cur: typeCount, need: CONFIG.stageReefTypes, detail: typeDetail },
             { label: 'Species', cur: () => game.species.length, need: CONFIG.stageReefSpecies }] },
   { name: 'Reef crest', desc: 'A reef tough enough to take a storm.', opens: 'Spawning nights, tier 3 ideas, the reef flat and more',
     goals: [{ label: 'Polyps', cur: () => game.polyps.length, need: CONFIG.stageCrestPolyps },
@@ -790,7 +792,7 @@ function stageUp(n) {
 }
 const track = { lit: -1, sel: -1, hover: -1, last: '' };
 const islandSvg = (w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24"><path d="M2 19c3-6 7-8 10-8s7 2 10 8z" fill="#f3d9a0"/><path d="M0 21c4-2 7 1 12 0s8-2 12 0v3H0z" fill="#5aa9c8"/><path d="M12 11c0-3 0-5 1-7" stroke="#8a6a3a" stroke-width="1.5" fill="none"/><path d="M13 4c-2-2-5-1-6 1 2-1 4 0 6-1zM13 4c2-2 5-1 6 1-2-1-4 0-6-1zM13 4c0-2 2-3 3-3-1 1-1 2-3 3z" fill="#4caf7a"/></svg>`;
-const glHtml = (g, full) => { const c = Math.min(g.cur(), g.need), met = g.cur() >= g.need; return `<div class="gl${met ? ' met' : ''}" title="${g.label}"><div class="t"><span>${full ? g.label : g.short || g.label}</span><b>${c}/${g.need}</b></div><div class="b"><i style="width:${c / g.need * 100}%"></i></div></div>`; };
+const glHtml = (g, full) => { const c = Math.min(g.cur(), g.need), met = g.cur() >= g.need; const lb = full ? (g.full ? g.full() : g.label) : g.short || g.label; return `<div class="gl${met ? ' met' : ''}" title="${lb}"><div class="t"><span>${lb}</span><b>${c}/${g.need}</b></div><div class="b"><i style="width:${c / g.need * 100}%"></i></div>${full && g.detail ? `<div class="gd">${g.detail()}</div>` : ''}</div>`; };
 function renderTrack() {
   const el = document.getElementById('track'), R = game.goals.stage;
   let h = '<div class="line">';
