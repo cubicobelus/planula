@@ -309,6 +309,44 @@
 <script>
 "use strict";
 
+/* Contents: search for the banner text in quotes (the "/* ---------- name" or "// ---- name" line).
+   "helpers"                    small shared functions (clamp, grid and distance helpers)
+   "tech tree"                  what a hand job reveals, and the unlock rules
+   "reef stages"                the long ladder from polyp to island
+   "the ending"                 crest columns, sand, the final cyclone, the island and its life, the ending card
+   "title card"                 the opening card
+   "the tree screen"            the screen where the reef grows out from a centre rock
+   "world generation"           rock, floor and the grid
+   "plankton"                   plankton and swarms
+   "cells / polyps"             cells, polyps, budding and growth
+   "guided growth", "sting"     auto growth along a path; the sting
+   "anemones and clownfish"     the anemone pair
+   "residents"                  animals that move in, and the sting that repositions them
+   "larva movement", "predators", "fish in the way", "fish pathing", "nibblers"   larva, fish and nibblers
+   "the hazard ladder"          pressure, attack waves and the damselfish school
+   "polyp updates"              per-polyp upkeep, feeding, health
+   "fx / toast", "sound"        effects, toasts and Web Audio
+   "camera", "rendering"        the camera, then every canvas, the post-process and the coral styles ("look test ..." banners are the look options)
+   "resident art"               canvas shapes for each resident
+   "HUD", "action bar"          the heads-up display and the button bar
+   "developer tools"            the backslash side panel and the dev helpers
+   "input"                      keyboard and mouse
+   "seasons", "day and night", "structure"   the year clock, the day clock and flow, how well polyps are held up
+   "reef report", "reef ratings"   the ranked problems and the five bars
+   "lineages"                   sports and the genome
+   "resident card"              hover and pin card
+   "storms"                     storms, fragments and rooting
+   "threats"                    heat, seaweed, disease, starfish
+   "choice events", "achievements"   event cards; the achievements list
+   "spawning night"             spawning, brooding, larvae; "the X panel" is its panel
+   "regions"                    the reef slope and the reef flat
+   "field guide perks", "the field guide"   the guide and its effects
+   "slice 6b unlocks"           tree stats, fragmenting, growth plans, cement
+   "saving"                     the localStorage slot, autosave and resume, New game
+   "main loop"                  step(dt) calls every system once per frame, in a fixed order that matters (later systems read what earlier ones set), so do not reorder it casually
+   "performance"                frame time counters
+*/
+
 const CONFIG = {
   worldW: 4628, lagoonW: 2800, slopeCol: 108, flatCol: 148, worldH: 1500, cell: 26,   // the lagoon is columns 0 to 107 (2800 px), then 40 columns of reef slope, then 30 of reef flat (regions)
   seed: 7,
@@ -349,7 +387,7 @@ const CONFIG = {
     } },   // the field guide: seasons until a missing resident's one-word hint / full hint; meetings with losses before a threat's nudge; perk numbers
   title: 'Planula', showTitle: true,   // the public name (2026-11-17); the title card is skipped with #notitle in the URL
   // reef stages (see STAGES): income boost per stage, and the goal sizes
-  // the ending (content.md 9): crest columns and sand for the Atoll, the final cyclone, the island and its life
+  // the ending: crest columns and sand for the Atoll, the final cyclone, the island and its life
   fin: { atollCols: 12, atollSand: 100, rubbleSand: 0.5, crestRows: 3, sandPer: 10, dropEvery: 3, cycDelay: 180, cycLen: 120, cycWaves: 5, cycFirst: 20, cycGap: 15, cycP: 95, cyc2P: 90, pBase: 50, wash: 0.15, winCols: 10, winLand: 4, verdictAfter: 8, sbEvery: 3, riseSecs: 14, birds: 60, grass: 120, palms: 240, turtles: 300, birdsLand: 4, grassLand: 4, palmsLand: 6, turtlesLand: 8, birdPlank: 0.15, birdRange: 15, palmEvery: 60, turtleB: 6, cardAt: 300, skyPx: 190 },
   stageBoost: [1, 1.2, 1.5, 1.8, 2.2, 2.5], stageColonyPolyps: 5, stageReefPolyps: 60, stageReefPatches: 3, stageReefSpecies: 3, stageCrestPolyps: 250, stageCrestSpecies: 6, crestLossMax: 0.1,
   // camera
@@ -404,7 +442,7 @@ const CONFIG = {
   shadeRows: 8, shade: { branch: 0.12, anemone: 0.05, plate: 0.45, brain: 0.20, fan: 0.05, skel: 0.10 }, plateSideShade: 0.5, shadeLowLight: 0.25,
   // reef report
   reportAutoSecs: 7, reportHiSecs: 5, reportTop: [[0, 3], [100, 4], [200, 5]], reportFlowLow: 0.3, reportFlowN: 8, reportWeakN: 10, reportArmN: 8, reportShadeN: 10, reportHotN: 15, reportFullSecs: 30, reportTreeSecs: 60,
-  // choice events (content 5)
+  // choice events
   ev: { chance: 0.4, wait: 25, noRepeat: 960, delayMin: 10, delayMax: 60, ce3At: 1200,
     ce2: { n: 4, rock: 10, range: 15, hp: 3, dmgEvery: 10, bonus: 3, minAlive: 3, stingCost: 0.15 },
     ce3: { energy: 0.3, ca: 10, maxBreak: 8, calm: 90, plank: 1.5 },
@@ -415,7 +453,7 @@ const CONFIG = {
     ce8: { stay: 60, bio: 8, bp: 30, plank: 1.3 },
     ce9: { secs: 60, cells: 30, sand: 30, polyps: 6, hp: 6, range: 20, fish: 12 },
     ce10: { sun: 0.6, bleach: 0.5 } },
-  // reef ratings (content 7): 0 to 100 each, every 5 s. Strength is 0..10 in the game, so x10 gives the spec's 0..100
+  // reef ratings: 0 to 100 each, every 5 s. Strength is 0..10 in the game, so x10 gives the spec's 0..100
   ratings: { secs: 5, strK: 1.25, strScale: 10, strShare: 40, lightA: 60, lightB: 40, lightRef: 0.75, healthShare: 150, healthThreat: 5, diversityK: 2.2 },
   // seasons and storms (a year = 4 seasons; the clock runs from the Colony stage on; stormAt = storm starts, s into the storm season)
   yearSecs: 480, seasonSecs: 120, firstCalmSecs: 360, forecastSecs: 60, stormSecs: 25, stormSeason: 2, stormAt: [35, 85], stormTick: 2, sagRun: 8, sagTick: 1, sagWarn: 12, stormSafe: 4, breakK: 0.5, firstStormPower: 0.6, flexMult: 0.5, revealStormLost: 8,
@@ -425,19 +463,19 @@ const CONFIG = {
   supBase: 10, supUp: 1, supSide: 2.5, supDown: 3, supSkel: 1, supThick: 0.5, supThickMax: 1.5, supBoth: 0.5, supDiag: 0.5, thickBase: 2,
   // genetics: a bud may be a sport (a new lineage with one trait up and one down)
   sportChance: 0.02, sportHueMin: 80, sportHueMax: 180, traitGrowth: 0.05, traitTough: 0.8, traitFeed: 0.06,
-  // the genome (content.md 10): 4 power traits of 1 to 5 with a budget of 12, plus Form (free). Sports start at sportFrom s of play: the first bud after it is always one
-  // spawning night (content.md 4.7) and the X unlocks: larvae per colony = base + 1 per perPolyps polyps, at most max; partners within pairRange cells
+  // the genome: 4 power traits of 1 to 5 with a budget of 12, plus Form (free). Sports start at sportFrom s of play: the first bud after it is always one
+  // spawning night and the X unlocks: larvae per colony = base + 1 per perPolyps polyps, at most max; partners within pairRange cells
   sp: { minPolyps: 8, hpMin: 0.5, base: 1, perPolyps: 12, max: 8, pairRange: 40, loneMult: 0.5, drift: 15, root: 0.5, rootX4: 0.85, rootRange: 6, x3Larvae: 1.5, colonyCap: 40, nightSecs: 40, steerSecs: 15, steerPull: 90, childSport: 0.1, jitter: 0.15, formJitter: 0.2,
     brood: { min: 20, near: 10, root: 0.6, drift: 10 }, bank: { max: 3, cd: 120, range: 30, e: 300, ca: 10 }, eggs: 36, ride: { speed: 150 } },
   gen: { budget: 12, sportFrom: 1080, sportX1: 0.04, growthTime: 0.07, growthStr: 0.4, toughCost: 0.05, heatSun: 0.05, feedCatch: 0.12, feedUpkeep: 0.04, hues: { growth: 18, tough: 275, heat: 48, feed: 175 }, hueShift: 12, satBase: 0.45, satPer: 0.10, lightBase: 0.45, lightPer: 0.04, glow: 10, pickWait: 25 },
   // tech tree: what reveals each unlock, what it costs and what it does (tuned with scripted bots: all seven in about 14 min)
   revealHandPlankton: 10, revealFairSeconds: 700, revealBuds: 5, revealHandBuds: 55, revealAnemonePolyps: 30,
   cost: { X1: { e: 40 }, X2: { e: 300, bp: 25 }, X3: { bp: 60 }, X4: { e: 2000, bp: 40 }, X5: { bp: 120 }, F1: { e: 25 }, F4: { e: 70 }, F2: { e: 80 }, F3: { e: 90 }, G1: { e: 40 }, G2: { e: 90, ca: 8 }, D1: { e: 35 }, R1: { e: 85 }, S1: { e: 60 }, S2: { e: 70, ca: 6 }, T1: { e: 120, ca: 10 }, T2: { e: 140, ca: 15 }, T3: { e: 400, bp: 15 }, T4: { e: 250, bp: 40 }, R2: { e: 70 }, R3: { e: 250, bp: 20 }, R4: { e: 250, bp: 30 }, R5: { bp: 150 }, S6: { ca: 40, bp: 80 }, C1: { e: 60 }, C2: { e: 350, ca: 15 }, C3: { e: 250, bp: 30 }, D2: { e: 70 }, D3: { e: 300, ca: 10 }, D4: { bp: 80 }, D5: { bp: 40, ca: 40 }, D6: { e: 200, bp: 30 }, F5: { e: 300, ca: 20 }, F6: { e: 320 }, G3: { e: 70, ca: 10 }, G5: { e: 350, ca: 25 }, G4: { e: 1500, bp: 60 }, S4: { e: 250, ca: 25 }, S7: { e: 60, ca: 10 }, S5: { ca: 120, bp: 60 }, C4: { ca: 60, bp: 90 } },
-  // slice 6b unlocks (content 1): reveal counts and effect numbers. Strength is 0..10 in the game, so the spec's +25 is 2.5 and +5 is 0.5
+  // slice 6b unlocks: reveal counts and effect numbers. Strength is 0..10 in the game, so the spec's +25 is 2.5 and +5 is 0.5
   unl: { f5: { rev: 80, near: 3, upkeep: 0.7, heal: 2, dis: 1.5 }, f6: { rev: 20, revFlow: 0.8, bonus: 1.25, run: 6 }, g3: { cd: 60, max: 4, range: 12, speed: 420 }, g5: { revSecs: 60, cap: 40, ca: 1.5, str: 0.5 }, g4: { rev: 30, every: 10, frac: 0.5 }, s4: { rev: 25, secs: 60 }, s7: { rev: 6, str: 3 }, s5: { rev: 10, rows: 6, str: 2.5, storm: 0.8 }, c4: { rev: 30, light: 0.65, sun: 1.25, bleach: 0.7 } },
-  // biodiversity (content.md 0.1): B = resident species values x happiness factor + coral types + lineages; income x (1 + mult x B); BP per second = B / bpDiv from Colony on
+  // biodiversity: B = resident species values x happiness factor + coral types + lineages; income x (1 + mult x B); BP per second = B / bpDiv from Colony on
   bio: { calcSecs: 0.5, typeValue: 2, lineageMin: 10, lineageValue: 1, lineageCap: 8, mult: 0.01, bpDiv: 120, happy: 1, content: 0.8, unhappy: 0.5, t4Sun: 1.1, t4Str: 0.6, revMixTypes: 3, revMixPolyps: 10 },
-  // residents (content.md 3). Per kind: stage = goals.stage needed, arrive = s after the habitat exists, max = most at once, value = species value, leave = s the habitat may stay broken
+  // residents. Per kind: stage = goals.stage needed, arrive = s after the habitat exists, max = most at once, value = species value, leave = s the habitat may stay broken
   res: {
     tick: 1.2, hapStart: 60, hapBase: 40, hapFood: 30, hapSafe: 15, hapClean: 15, hapCrowd: 15, hapRate: 8, hapHappy: 70, hapContent: 40, hapLeave: 25, hapLeaveSecs: 60, brokenHap: 30,
     jobHappy: 1.25, jobContent: 1, jobUnhappy: 0.6, safeSecs: 30, safeCells: 6, crowdCells: 5, cleanCells: 10, noneSecs: 60, noneMinPolyps: 20,
@@ -451,7 +489,7 @@ const CONFIG = {
     goby: { stage: 3, arrive: 40, max: 2, value: 2, value2: 2, leave: 30, cols: 4, up: 2, alarm: 8, alarmDmg: 0.5, alarmSecs: 5, alarmRange: 10, sandEvery: 20, sandRange: 6 },
     turtle: { stage: 3, value: 6, stay: 90, cols: 5, light: 0.5, up: 3, graze: 3, grazeRange: 12, speed: 60 },
   },
-  // threats (content.md 4.3 to 4.6): heat wave and bleaching, seaweed, white band disease, crown-of-thorns starfish
+  // threats: heat wave and bleaching, seaweed, white band disease, crown-of-thorns starfish
   threat: {
     heat: { chance: 0.6, len: 80, check: 10, base: 0.05, f3: 1.6, c1: 0.5, c1Light: 0.6, c2: 0.6, lightLo: 0.5, lightSpan: 0.4, heatK: 0.2, recover: 90, recoverC3: 45, die: 0.3, dieC3: 0.08, caught: 3, caughtDie: 1 / 3, sportC3: 0.1, c1Floor: 0.4, whiten: 3 },
     weed: { chance: 0.7, every: 5, bg: 0.02, bloom: 0.2, seeds: 3, grazerGap: 15, seedMin: 5, seedMax: 14, seedRoom: 12, light: 0.75, lightMax: 2, weakHp: 0.4, smother: 0.6, d2: 15, cap: 700, p5: 15, p5Cells: 10 },
@@ -463,7 +501,7 @@ const CONFIG = {
   },
   longReach: 170, longAutoRadius: 110, longTentacleScale: 1.35,
   algaeSunMult: 3,
-  // coral types (content.md section 2): cost x bud energy, ca per bud, time x bud time, light x sun income, plank x catch energy, str added to the 0..10 strength, caRate x calcium income, caCap per polyp, up x upkeep (anemone cost/upkeep stay in anemoneCostMult/anemoneExtra/anemoneUpkeep)
+  // coral types: cost x bud energy, ca per bud, time x bud time, light x sun income, plank x catch energy, str added to the 0..10 strength, caRate x calcium income, caCap per polyp, up x upkeep (anemone cost/upkeep stay in anemoneCostMult/anemoneExtra/anemoneUpkeep)
   types: {
     branch: { cost: 1, ca: 1, time: 1, light: 1, plank: 1, str: 0, caRate: 1, caCap: 0, up: 1 },
     plate: { cost: 1.3, ca: 2, time: 1.3, light: 1.6, plank: 0.7, str: -1, caRate: 1, caCap: 0, up: 1 },
@@ -546,7 +584,7 @@ const game = {
   fin: { atollAt: -1, cycAt: -1, cyc: 0, won: false, redo: false, sandbox: false, sbSeason: -1, sbN: 0, dropT: 0, washed: 0, islandAt: null, life: {}, palmT: 0, carded: false, cardOpen: false, riseT: -1, sky: 0, lostSand: 0, ver: 0 },   // the ending: when the Atoll came, the cyclone clock, the island's timers
   regs: { slope: { open: false, a: 0 }, flat: { open: false, a: 0 } },
   sp: { nights: [], on: null, larvae: [], eggs: [], pairs: null, bank: [], bankNext: 0, plant: false, seen: -1 },   // spawning (slice 7)
-  ach: { got: {}, order: [], t: 1, slowT: 0, thread: false, stormStart: null, nightN: -1, nightC: 0 },   // achievements earned this run (never saved)
+  ach: { got: {}, order: [], t: 1, slowT: 0, thread: false, stormStart: null, nightN: -1, nightC: 0 },   // achievements earned this run (saved with the run)
   rivals: [],               // CE2: rival polyps (kept in cells as dead-coral-like blockers)
   rep: { open: false, list: [], hi: null, hiT: 0, auto: 0, shown: -1, pop: true },   // reef report
   swarm: { abs: -1, q: [], pend: null, n: 0 },   // plankton swarms: this season's arrival times, the one being warned of, swarms launched
@@ -564,6 +602,7 @@ const game = {
   bloom: { next: CONFIG.bloomFirst, x: 0, y: 0, count: 0 },
   current: 0,
   settleTarget: null,
+  streaks: null, titleOn: false,   // made when first used; listed here so SAVE.skip can be checked against game
   look: { on: { caustics: true, shafts: true, bloom: true, haze: true, wobble: true, organic: true, layers: true }, coral: 4, saved: null, list: false },
 };
 
@@ -823,7 +862,7 @@ function renderTrack() {
   for (const ev of ['mousedown', 'wheel', 'contextmenu']) tr.addEventListener(ev, e => e.stopPropagation());
 }
 
-/* ---------- the ending: crest columns, sand, the final cyclone, the island and its life (content.md 9) ---------- */
+/* ---------- the ending: crest columns, sand, the final cyclone, the island and its life ---------- */
 // crest column: a live polyp or skeleton in row 1, 2 or 3. cols = sorted columns, run = the longest stretch of neighbours (a..b)
 const CREST = { sig: '', cols: [], set: new Set(), n: 0, run: 0, a: 0, b: -1 };
 function crestInfo(force) {
@@ -937,7 +976,7 @@ function drawLand(t) {
   ctx.restore();
 }
 
-// ---- the final cyclone: 5 waves, then a verdict. Power is on the content.md scale (95, then 90); the game's storm base is power / pBase ----
+// ---- the final cyclone: 5 waves, then a verdict. Power is on a 0 to 100 design scale (95, then 90); the game's storm base is power / pBase ----
 const cycEnv = S => S.t < 15 ? sm01(S.t / 15) : S.t < S.len - 25 ? 1 : sm01((S.len - S.t) / 25);
 function cycloneWaiting() { const F = game.fin; return game.goals.stage === 5 && F.cyc === 0 && F.cycAt >= 0 && !F.won; }   // the first cyclone is forecast and has not come yet
 // the cyclone that replaces the normal storm starting at clock time s (0 = none). commit = count it
@@ -2311,7 +2350,7 @@ function updateClown(dt) {
   game.energy = Math.min(energyCap(), game.energy + near * CONFIG.clownEnergy * boost() * bioMult() * dt);
 }
 
-/* ---------- residents: animals that move in by themselves once their habitat shape exists (content.md section 3) ----------
+/* ---------- residents: animals that move in by themselves once their habitat shape exists ----------
    Habitat shapes are tested on the grid every res.tick seconds (and only when cells changed). Each habitat finds its residents after a delay, and
    loses them when it stays broken. Happiness (Happy / Content / Unhappy) scales the job; B and BP come from who is here. */
 const RES = {
@@ -7603,7 +7642,7 @@ function fixGenome(T) {   // clamp every trait to 1..5, then take from the highe
   return T;
 }
 const hsl2rgb = (h, s, l) => { const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }; return [f(0) * 255, f(8) * 255, f(4) * 255]; };
-// the colour of a lineage from its genome (content.md 10): hue from the highest power trait, a small shift per lineage, saturation from how high it sits, lightness and pattern from Form
+// the colour of a lineage from its genome: hue from the highest power trait, a small shift per lineage, saturation from how high it sits, lightness and pattern from Form
 function lineColour(L) {
   const T = L.traits, G = CONFIG.gen, sig = POWER.map(k => T[k]).join('') + T.form + '/' + L.id;
   if (L._cs === sig) return L._c;
@@ -8065,7 +8104,7 @@ function drawStormSky(t) {
   }
 }
 
-/* ---------- threats: heat waves and bleaching, seaweed, white band disease, crown-of-thorns starfish (content.md 4.3 to 4.6) ---------- */
+/* ---------- threats: heat waves and bleaching, seaweed, white band disease, crown-of-thorns starfish ---------- */
 const THREAT = { heat: { idx: 1, min: 3, late: CONFIG.threat.lateHeat }, weed: { idx: 3, min: 3, late: CONFIG.threat.lateWeed }, star: { idx: 3, min: 4, late: CONFIG.threat.lateStar } };   // season index it comes in, stage needed, s into the season it can still be decided
 const nextAbs = idx => { let a = seasonAbs(game.season.t); while (a % SEASONS.length !== idx) a++; return a; };   // this season if it is that one, else the next one that is
 const seasonInto = a => game.season.t - seasonStart(a);
@@ -8532,7 +8571,7 @@ function drawThreatPolyps(t) {   // bleached coral (white), seen over the tissue
   }
 }
 
-/* ---------- choice events (content 5): from Reef, a 40% chance per season of one card with two options ---------- */
+/* ---------- choice events: from Reef, a 40% chance per season of one card with two options ---------- */
 const EVS = () => game.ev;
 const curAbs = () => seasonAbs(game.season.t);
 const evPlank = () => { const t = game.time; return EVS().plank.reduce((m, x) => t < x.until ? m * x.m : m, 1); };
@@ -8823,8 +8862,8 @@ function drawEventWorld(t) {
   }
 }
 
-/* ---------- achievements (content 8): a toast when earned, a list on J; kept for this run only ---------- */
-/* ---------- spawning night (content.md 4.7), brooding (X2), the egg cloud and the larvae ---------- */
+/* ---------- achievements: a toast when earned, a list on J; kept for this run only ---------- */
+/* ---------- spawning night, brooding (X2), the egg cloud and the larvae ---------- */
 const SPC = () => CONFIG.sp;
 function spawnWindow() { const S = game.season, a = seasonAbs(S.t); return a > 0 && seasonIdx(S.t) === 1 && S.t - seasonStart(a) >= CONFIG.seasonSecs - SPC().nightSecs; }
 const colKey = g => { let b = g[0]; for (const p of g) if (p.r < b.r || (p.r === b.r && p.c < b.c)) b = p; return b.c + ',' + b.r; };
@@ -9802,10 +9841,14 @@ function drawPlans(t) {
 
 /* ---------- saving: one slot in localStorage ---------- */
 // The save is a flat table of every object reachable from `game` (so links between polyps, residents and so on survive), minus the keys in SAVE.skip.
-// New state added to `game` is saved without any extra code. Derived maps and caches are rebuilt on load.
+// Derived maps and caches are rebuilt on load.
+// New state on `game` is saved automatically: give it a default in saveApply for older saves. Bump ver only when an existing field changes shape, and add a SAVE.migrate step for it. Transient state goes in SAVE.skip.
 const SAVE = {
   ver: 1, key: 'reef.save', on: true, last: 0, size: 0, dropped: 0, fail: 0,
-  skip: new Set(['cols', 'rows', 'grid', 'floorRow', 'fx', 'parts', 'keys', 'mouse', 'slow', 'kick', 'nudge', 'view', 'look', 'plankton', 'streaks', 'settleTarget', 'titleOn',
+  tab: Math.random().toString(36).slice(2) + Date.now().toString(36),   // this page's id, written into every save so another tab's writes can be told apart
+  hold: false, other: false,   // hold: the bad save could not be backed up, so keep it as it is; other: another tab owns the save now. Either one stops saving
+  migrate: {},   // version v -> function(state) returning the state as version v + 1 (none yet)
+  skip: new Set(['cols', 'rows', 'grid', 'floorRow', 'fx', 'parts', 'keys', 'mouse', 'slow', 'kick', 'nudge', 'view', 'look', 'plankton', 'streaks', 'settleTarget', 'titleOn', 'arm',
     'rockCanvas', 'rockOrganic', 'maskRock', 'maskCv', 'reef', 'shx', 'shy', 'tstT']),
 };
 function saveStorage() { try { return window.localStorage; } catch (e) { return null; } }
@@ -9834,12 +9877,13 @@ function saveEncode() {
     else if (Array.isArray(o)) objs.push(['a', o.map(v => { const x = val(v); return x === undefined ? null : x; })]);
     else { const d = {}; for (const k of Object.keys(o)) { const x = val(o[k]); if (x !== undefined) d[k] = x; } objs.push(['o', d]); }
   }
-  return JSON.stringify({ v: SAVE.ver, at: Date.now(), objs });
+  return JSON.stringify({ v: SAVE.ver, at: Date.now(), tab: SAVE.tab, grid: { cols: game.cols, rows: game.rows, cell: CONFIG.cell }, objs });
 }
 // JSON text -> the state object (not yet applied). Throws on anything it does not understand
 function saveDecode(text) {
   const d = JSON.parse(text);
-  if (!d || d.v !== SAVE.ver || !Array.isArray(d.objs) || !d.objs.length) throw new Error('version');
+  if (!d || !Number.isInteger(d.v) || d.v > SAVE.ver || !Array.isArray(d.objs) || !d.objs.length) throw new Error('version');   // a newer build's save is not understood
+  if (d.grid && (d.grid.cols !== game.cols || d.grid.rows !== game.rows || d.grid.cell !== CONFIG.cell)) throw new Error('grid');   // saved on a different world size
   const mk = d.objs.map(r => r[0] === 'a' ? [] : r[0] === 'm' ? new Map() : r[0] === 's' ? new Set() : {});
   const dec = v => v !== null && typeof v === 'object' ? (v.r !== undefined ? mk[v.r] : Number(v.n)) : v;
   d.objs.forEach((r, i) => {
@@ -9849,7 +9893,8 @@ function saveDecode(text) {
     else if (r[0] === 's') for (const v of r[1]) o.add(dec(v));
     else for (const k of Object.keys(r[1])) if (k !== '__proto__') o[k] = dec(r[1][k]);
   });
-  const st = mk[0];
+  let st = mk[0];
+  for (let v = d.v; v < SAVE.ver; v++) { if (typeof SAVE.migrate[v] !== 'function') throw new Error('migrate'); st = SAVE.migrate[v](st); }
   if (!st || !Array.isArray(st.polyps) || !Array.isArray(st.skeletons) || !(st.cells instanceof Map) || typeof st.time !== 'number' || !Array.isArray(st.lineages) || !st.goals) throw new Error('shape');
   for (const [k, c] of st.cells) if (typeof k !== 'string' || !c || !c.ref) throw new Error('cells');
   return st;
@@ -9898,12 +9943,13 @@ function saveCompare(st) {
 function saveRoundTrip() {
   const text = saveEncode(), st = saveDecode(text), bad = saveCompare(st);
   const n = o => o.polyps.length + '/' + o.skeletons.length + '/' + o.cells.size + '/' + o.res.list.length + '/' + o.lineages.length + '/' + Object.keys(o.tree.state).length;
-  return { ok: !bad.length && n(st) === n(game), bytes: text.length, counts: n(st), bad, dropped: SAVE.dropped };
+  const stale = [...SAVE.skip].filter(k => !(k in game));   // skip names that no longer exist on game
+  return { ok: !bad.length && n(st) === n(game), bytes: text.length, counts: n(st), bad, dropped: SAVE.dropped, stale };
 }
 
 // ---- autosave and resume ----
 function saveNow(force) {
-  if (!SAVE.on || SAVE.wiping || (!force && (game.titleOn || game.time < 5))) return false;   // nothing worth keeping yet
+  if (!SAVE.on || SAVE.wiping || SAVE.hold || SAVE.other || (!force && (game.titleOn || game.time < 5))) return false;   // nothing worth keeping yet
   try {
     const text = saveEncode();
     if (!saveSet(SAVE.key, text)) throw new Error('storage');
@@ -9914,17 +9960,27 @@ function saveNow(force) {
   }
 }
 // the saved text is moved to a backup key, so nothing is lost and the game still starts
-function saveSetAside(raw) { saveSet(SAVE.key + '.bak', raw); saveDel(SAVE.key); }
+// the older backup moves to .bak2 first; the original is only deleted once the backup is safely written. Returns false if it could not be backed up
+const SAVE_NOROOM = 'Your saved game could not be read and there is no room to back it up, so this session will not save';
+function saveSetAside(raw) {
+  const old = saveGet(SAVE.key + '.bak'); if (old !== null) saveSet(SAVE.key + '.bak2', old);
+  if (saveSet(SAVE.key + '.bak', raw)) { saveDel(SAVE.key); return true; }
+  SAVE.hold = true; setTimeout(() => toast(SAVE_NOROOM, true), 400); return false;
+}
 function saveNotice() {
   const n = saveGet('reef.notice'); if (!n) return false;
   saveDel('reef.notice'); setTimeout(() => toast('Your saved game could not be read, so it was set aside. Starting fresh', true), 400); return true;
 }
 function saveResume() {
   const raw = saveGet(SAVE.key); if (!raw) return false;
+  try { if (sessionStorage.getItem('reef.hold')) { SAVE.hold = true; setTimeout(() => toast(SAVE_NOROOM, true), 400); return false; } } catch (e) { /* no session storage: carry on */ }   // reloaded after a failed backup: do not try the same save again
   let st;
-  try { st = saveDecode(raw); } catch (e) { saveSetAside(raw); setTimeout(() => toast('Your saved game could not be read, so it was set aside. Starting fresh', true), 400); return false; }
+  try { st = saveDecode(raw); } catch (e) { if (saveSetAside(raw)) setTimeout(() => toast('Your saved game could not be read, so it was set aside. Starting fresh', true), 400); return false; }
   try { saveApply(st); SAVE.size = raw.length; return true; }
-  catch (e) { saveSetAside(raw); saveSet('reef.notice', '1'); SAVE.wiping = true; location.reload(); return false; }   // the game is half-changed: start over from a clean page
+  catch (e) {
+    if (saveSetAside(raw)) saveSet('reef.notice', '1'); else { try { sessionStorage.setItem('reef.hold', '1'); } catch (e2) { /* nothing to remember it with */ } }
+    SAVE.wiping = true; location.reload(); return false;   // reload with a failed backup stays out of the save (the hold above), so it cannot loop
+  }   // the game is half-changed: start over from a clean page
 }
 function welcomeBack() {
   const el = document.getElementById('welcome'), s = STAGES[Math.max(0, game.goals.stage - 1)], m = Math.round(game.time / 60);
@@ -9935,6 +9991,11 @@ function saveHooks() {
   setInterval(() => saveNow(), 20000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveNow(); });
   window.addEventListener('pagehide', () => saveNow());
+  window.addEventListener('storage', e => {   // another tab wrote (or wiped) the save: it owns the save now
+    if (!SAVE.on || e.key !== SAVE.key || SAVE.other) return;
+    let theirs = null; if (e.newValue) { try { theirs = JSON.parse(e.newValue).tab; } catch (x) { /* unreadable: treat as another tab's */ } if (theirs === SAVE.tab) return; }
+    SAVE.other = true; toast('This game is open in another tab. This tab has stopped saving; reload it to play here.', true);
+  });
 }
 function saveSoon() { setTimeout(() => saveNow(), 60); }   // a stage change: let the moment finish setting its state first
 
@@ -9958,7 +10019,7 @@ function askNewGame() {
   a.classList.add('open');
 }
 function askClose() { askOn = false; document.getElementById('ask').classList.remove('open'); last = performance.now(); }
-function newGame() { SAVE.wiping = true; saveDel(SAVE.key); location.reload(); }
+function newGame() { SAVE.wiping = true; saveDel(SAVE.key); try { sessionStorage.removeItem('reef.hold'); } catch (e) { /* none */ } location.reload(); }   // a fresh game may save again after a held one
 {
   const a = document.getElementById('ask');
   a.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) { if (e.target === a) askClose(); return; } if (b.classList.contains('yes')) newGame(); else askClose(); });
