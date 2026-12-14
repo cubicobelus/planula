@@ -178,7 +178,8 @@
   #banner .bn { padding: 10px 28px 14px; max-width: 90vw; box-sizing: border-box; background: rgba(2, 16, 32, 0.55); border: 1px solid rgba(150, 220, 240, 0.14); border-radius: 16px; backdrop-filter: blur(6px); }
   #banner h1 { margin: 0; font-size: 64px; font-weight: 700; letter-spacing: 0.06em; } #banner p { margin: 6px 0 0; font-size: 18px; color: #ffe3d3; }
   #banner.show { animation: bshow 3.4s ease-out; }
-  #ending { position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center; background: rgba(8, 24, 40, 0.5); backdrop-filter: blur(2px); color: #e8f6ff; }
+  #ending { position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center; background: rgba(8, 24, 40, 0.35); color: #e8f6ff; }
+  body.endcard > *:not(#c):not(#ending) { visibility: hidden; } body.endcard #c { filter: blur(3px) brightness(0.7); }
   #ending.open { display: flex; animation: endfade 2.4s ease-out; } @keyframes endfade { from { opacity: 0; } to { opacity: 1; } }
   #ending .tp { width: min(460px, 92vw); max-height: 94vh; overflow: auto; box-sizing: border-box; padding: 24px 30px 20px; text-align: center; border-radius: 18px; background: linear-gradient(180deg, rgba(40, 96, 118, 0.94), rgba(8, 36, 58, 0.96)); border: 1px solid rgba(255, 230, 190, 0.35); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5); }
   #ending h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 0.06em; color: #ffeccc; } #ending p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: #d6efe8; }
@@ -1279,10 +1280,10 @@ function openEnding() {
     `<div class="sum">${rows.map(r => `<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>` +
     (stageTimes().length ? `<h5>Stage reached at</h5><div class="sum">${stageTimes().map(r => `<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>` : '') + `<h5>Your run</h5><div class="sum">${runRows().map(r => `<div><span>${r[0]}</span><b>${r[1]}</b></div>`).join('')}</div>` + `<h5>Reef ratings</h5><div class="rt">${rat}</div>` +
     `<div class="btns"><button class="keep">Keep playing</button><button class="new">New game</button></div></div>`;
-  endEl.classList.add('open'); F.cardOpen = true; F.carded = true;
+  endEl.classList.add('open'); document.body.classList.add('endcard'); F.cardOpen = true; F.carded = true;
 }
 function closeEnding(keep) {
-  const F = game.fin; endEl.classList.remove('open'); F.cardOpen = false; last = performance.now();
+  const F = game.fin; endEl.classList.remove('open'); document.body.classList.remove('endcard'); F.cardOpen = false; last = performance.now();
   if (keep) { F.sandbox = true; toast('Sandbox: the seasons go on, and a cyclone comes every 3rd Storm season'); }
 }
 endEl.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('keep')) closeEnding(true); else if (b.classList.contains('new')) askNewGame(); });
@@ -9961,7 +9962,7 @@ function saveApply(st) {
   for (const q of game.newRock) if (inBounds(q.c, q.r)) game.grid[q.r * game.cols + q.c] = 1;   // S4 turned these into rock
   for (let i = 0; i < game.grid.length; i++) if (game.grid[i] === 2) game.grid[i] = 0;   // the island: clear the old sand, then lay the saved sand
   for (const q of game.land) if (inBounds(q.c, q.r)) game.grid[q.r * game.cols + q.c] = 2;
-  landRebuild(); CREST.sig = ''; cycSig = ''; endEl.classList.remove('open'); if (game.fin.cardOpen) openEnding();
+  landRebuild(); CREST.sig = ''; cycSig = ''; endEl.classList.remove('open'); document.body.classList.remove('endcard'); if (game.fin.cardOpen) openEnding();
   game.fx.length = 0; game.parts.length = 0; game.keys.clear(); game.slow = game.kick = game.nudge = null; game.settleTarget = null;
   game.rep.open = false; game.tree.open = false; game.mouse.down = false;
   FLD.sig = null; SUP.sig = null; WT.t = -1; WT.sig = ''; game.res.sig = ''; seasonSig = ''; achSig = ''; repSig = ''; XO = null;
