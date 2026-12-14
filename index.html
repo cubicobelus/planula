@@ -311,6 +311,7 @@ document.documentElement.classList.toggle('phone', window.planulaPhone = /[?&]ph
   #phoneGate .pgs { margin: 0 0 18px; font-size: 15px; line-height: 1.5; color: #cfeaf6; }
   #phoneGate button { font: inherit; font-size: 15px; cursor: pointer; padding: 9px 20px; border-radius: 9px; border: 1px solid rgba(150, 220, 240, 0.35); background: rgba(20, 70, 100, 0.7); color: #e2f6ff; }
   #phoneGate button:active { background: rgba(40, 100, 140, 0.85); }
+  @media (max-aspect-ratio: 11/10) { #phoneGate { align-items: flex-end; padding-bottom: max(6vh, env(safe-area-inset-bottom)); box-sizing: border-box; } }   /* upright: the card sits low, the reef above it */
   @media (min-aspect-ratio: 11/10) { #phoneGate { justify-content: flex-start; padding-left: 3vw; } }
   @media (max-height: 480px) { #phoneGate .pgbox { padding: 14px 22px 14px; } #phoneGate h1 { font-size: 30px; margin-bottom: 6px; } #phoneGate .pgicon { width: 72px; height: 35px; margin-bottom: 6px; } #phoneGate .pgs { margin-bottom: 10px; } #phoneGate .pgh { font-size: 16px; } }
 </style>
@@ -10151,8 +10152,8 @@ function attractLoad(i) {   // puts reef i into the world and aims the camera dr
 function attractAim() {   // the zoom, and the two ends of the drift, for this reef and this window shape
   const v = game.view, P = game.polyps; if (!P.length || !(v.w > 0 && v.h > 0)) return;
   const wide = v.w > v.h * 1.1;   // landscape: the card sits on the left, the reef is framed on the right
-  ATT.zoom = Math.max(wide ? v.h / 560 : v.h / 950, 0.45, v.w / W, v.h / H);
-  const half = v.w / ATT.zoom / 2, off = wide ? 0.22 * v.w / ATT.zoom : 0, st = game.goals.stage;
+  ATT.zoom = Math.max(wide ? v.h / 760 : v.h / 950, 0.45, v.w / W, v.h / H);
+  const half = v.w / ATT.zoom / 2, off = wide ? (document.querySelector('#phoneGate .pgbox').getBoundingClientRect().right / 2) / ATT.zoom : 0, st = game.goals.stage;
   const dense = L => {   // the middle of the thickest 900 px of these cells
     const bins = new Array(Math.ceil(W / 100) + 9).fill(0); for (const q of L) bins[Math.floor(q.c * CELL / 100)]++;
     let best = -1, bi = 0; for (let i = 0; i < bins.length - 8; i++) { let n = 0; for (let j = 0; j < 9; j++) n += bins[i + j]; if (n > best) { best = n; bi = i; } }
@@ -10161,9 +10162,9 @@ function attractAim() {   // the zoom, and the two ends of the drift, for this r
   let cx, cy = null;   // where to look: the island (waterline a third of the way down), or else the thickest part of the reef off the crest
   if (st >= 6 && game.land.length) { cx = game.land.reduce((n, q) => n + q.c, 0) / game.land.length * CELL; cy = 0; }
   else { const L = P.filter(p => p.c < CONFIG.flatCol); cx = dense(L.length > 40 ? L : P); const near = P.filter(p => Math.abs(p.c * CELL - cx) < 450).map(p => p.r * CELL).sort((x, y) => x - y); cy = near[Math.floor(near.length / 2)] || 400; }
-  const reach = Math.min(600, 1100 * 0.8 / ATT.zoom);
+  const reach = wide ? 200 : 300;
   ATT.a = clamp(cx - reach / 2 - off, half, W - half); ATT.b = clamp(cx + reach / 2 - off, half, W - half);
-  ATT.y = (cy === 0 ? 0.2 * v.h / ATT.zoom : cy - (wide ? 0 : 0.04 * v.h / ATT.zoom));   // the island and the crest are framed with the waterline about a third down
+  ATT.y = (cy === 0 ? (wide ? 0.2 : 0.3) * v.h / ATT.zoom : cy + (wide ? 0 : 0.23 * v.h / ATT.zoom));   // the island and the crest are framed with the waterline about a third down
 }
 function attractFrame(now) {
   requestAnimationFrame(attractFrame);
