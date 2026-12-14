@@ -555,10 +555,14 @@ const CONFIG = {
 
 // every add or remove of a cell bumps a counter, so coralSig() can tell at once that the coral changed
 let CELLVER = 0;
-class CellMap extends Map {
-  set(k, v) { CELLVER++; return super.set(k, v); }
-  delete(k) { CELLVER++; return super.delete(k); }
-  clear() { CELLVER++; super.clear(); }
+function trackCells(m) {   // own methods on a plain Map (the save code only accepts plain ones)
+  const set = Map.prototype.set, del = Map.prototype.delete, clr = Map.prototype.clear;
+  Object.defineProperties(m, {
+    set: { value(k, v) { CELLVER++; return set.call(this, k, v); }, configurable: true },
+    delete: { value(k) { CELLVER++; return del.call(this, k); }, configurable: true },
+    clear: { value() { CELLVER++; return clr.call(this); }, configurable: true },
+  });
+  CELLVER++; return m;
 }
 const game = {
   time: 0,
@@ -569,7 +573,7 @@ const game = {
   rows: Math.ceil(CONFIG.worldH / CONFIG.cell),
   grid: null,                // 0 water, 1 rock
   floorRow: null,
-  cells: new CellMap(),      // "c,r" -> {kind:'polyp'|'skel', ref}
+  cells: trackCells(new Map()),   // "c,r" -> {kind:'polyp'|'skel', ref}
   polyps: [],
   skeletons: [],
   active: null,
@@ -9949,6 +9953,7 @@ function saveDecode(text) {
 // puts a decoded state into the live game and rebuilds everything derived from it
 function saveApply(st) {
   for (const k of Object.keys(st)) if (!SAVE.skip.has(k)) game[k] = st[k];
+  trackCells(game.cells);
   if (!st.hz) game.hz = hzFresh();   // a save from before the hazard ladder
   fgApplied(!st.fguide);   // a save from before the field guide gets a fresh one (caught up with what it already has)
   if (!st.flow) game.flow = { dir: 1, next: null };   // a save from before the current could turn
