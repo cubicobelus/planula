@@ -4,7 +4,9 @@ A 2D colony sim where you grow from one coral larva (a planula) into a living re
 
 ![Planula: a grown coral reef rising toward the surface.](preview.jpg)
 
-Play it: https://cubicobelus.github.io/planula/
+## Play
+
+**[▶ Play in your browser](https://cubicobelus.github.io/planula/)**: nothing to download or install.
 
 To play offline, download the repo and open `index.html` in a browser. The game is that one file, with nothing to install or build. It saves itself in the browser.
 
