@@ -214,7 +214,7 @@
   #season b { display: block; color: #fff; font-size: 13px; font-weight: 600; } #season span { color: #9cc5d6; } #season.warn span { color: #ffd9a0; } #season.storm span { color: #ff9f8c; }
   #seasoncard, #lincard, #rescard { position: fixed; z-index: 35; display: none; width: 250px; box-sizing: border-box; padding: 10px 13px; border-radius: 10px; background: rgba(4, 22, 40, 0.95); border: 1px solid rgba(150, 220, 240, 0.25); color: #d6f2ff; font-size: 12px; line-height: 1.45; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
   #season .dnl { display: block; margin-top: 1px; color: #8fb0c8; font-size: 11px; }
-  #report { position: fixed; right: 12px; top: 252px; z-index: 34; display: none; width: 300px; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; background: rgba(4, 22, 40, 0.94); border: 1px solid rgba(150, 220, 240, 0.25); color: #d6f2ff; font-size: 12px; line-height: 1.4; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+  #report { position: fixed; right: 12px; top: 252px; max-height: calc(100vh - 264px); overflow-y: auto; overscroll-behavior: contain; z-index: 34; display: none; width: 300px; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; background: rgba(4, 22, 40, 0.94); border: 1px solid rgba(150, 220, 240, 0.25); color: #d6f2ff; font-size: 12px; line-height: 1.4; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
   #report h4 { margin: 0 0 6px; font-size: 14px; color: #ffe3d3; } #report h4 i { float: right; font-style: normal; font-size: 11px; color: #8aa0b2; font-weight: 400; }
   #report .pr { margin-top: 6px; padding: 6px 8px; border-radius: 7px; background: rgba(120, 190, 220, 0.09); cursor: pointer; border-left: 3px solid #ffb36b; } #report .pr:hover { background: rgba(120, 190, 220, 0.2); }
   #evcard { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 36; display: none; width: 560px; max-width: 94vw; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; background: rgba(4, 22, 40, 0.95); border: 1px solid rgba(255, 220, 150, 0.45); color: #dbeaf2; font-size: 13px; box-shadow: 0 8px 30px rgba(0,0,0,0.45); }
@@ -7559,6 +7559,8 @@ function polypGroups(test) {   // connected groups (4 neighbours) of polyps that
   }
   return out;
 }
+// one plain sentence: the shape text may start with its own "a tunnel: " label, which is dropped here
+const rebuildTip = K => `Rebuild the ${K.home} as ${K.shape.replace(/^an? [a-z ]+: /, '')}.`;
 function findProblems() {
   const C = CONFIG, P = game.polyps, n = P.length, R = game.rep, out = [];
   if (!n) return out;
@@ -7580,8 +7582,8 @@ function findProblems() {
   if (R.affT >= C.reportTreeSecs) { const d = TREE.find(x => canBuy(x.id)); if (d) add('P10', 5, `${d.name} is ready to buy.`, 'Open the tree with T.', []); }
   if (game.goals.stage >= 3 && n >= 2 && polypGroups(() => true).length === 1) add('P13', 15, 'All your coral is one colony. One storm or disease can take it all.', 'Settle a new patch of rock, so the reef has a second home.', P.slice());
   const RZ = game.res, near = (p, cells) => P.filter(q => Math.hypot((q.c + 0.5) * CELL - p.x, (q.r + 0.5) * CELL - p.y) <= cells * CELL), leaveIn = (k, since) => Math.max(0, Math.ceil((has('R5') ? C.res.r5Leave : C.res[k].leave) - since));
-  for (const h of RZ.habs) if (h.broken !== null && h.res.length) { const K = RES[h.kind]; add('P8', 45, `The ${K.name.toLowerCase()}'s ${K.home} is broken. It leaves in ${leaveIn(h.kind, game.time - h.broken)} s.`, `Rebuild the ${K.home}: ${K.shape}.`, near(cellCenter(h.c, h.r), 4)); }
-  if (RZ.clownBroken > 0 && game.clown.fish.length) add('P8', 45, `The clownfish's anemone is broken. It leaves in ${leaveIn('clown', RZ.clownBroken)} s.`, `Rebuild the anemone: ${RES.clown.shape}.`, near(RZ.list.find(q => q.kind === 'clown') || { x: 0, y: 0 }, 5));
+  for (const h of RZ.habs) if (h.broken !== null && h.res.length) { const K = RES[h.kind]; add('P8', 45, `The ${K.name.toLowerCase()}'s ${K.home} is broken. It leaves in ${leaveIn(h.kind, game.time - h.broken)} s.`, rebuildTip(K), near(cellCenter(h.c, h.r), 4)); }
+  if (RZ.clownBroken > 0 && game.clown.fish.length) add('P8', 45, `The clownfish's anemone is broken. It leaves in ${leaveIn('clown', RZ.clownBroken)} s.`, rebuildTip(RES.clown), near(RZ.list.find(q => q.kind === 'clown') || { x: 0, y: 0 }, 5));
   for (const r of RZ.list) if (resLive(r) && !r.visitor && r.hap < C.res.hapContent && !(r.hab && r.hab.broken !== null) && !(r.kind === 'clown' && RZ.clownBroken > 0)) { const [miss, fix] = missingOf(r); add('P7', 15, `The ${RES[r.kind].name.toLowerCase()} is unhappy: ${miss}.`, fix, near(r, 5)); }
   if (game.goals.stage >= 2 && RZ.noneT >= C.res.noneSecs) add('P17', 25, 'No animals have moved in yet.', 'Bud an anemone (Q) for clownfish, grow a dense branching thicket for crabs, or leave a roofed cave for a cleaner shrimp.', []);
   if (game.time - (RZ.urchinChew === undefined ? -999 : RZ.urchinChew) < 30) add('P14', 20, 'Urchins have run out of seaweed and are chewing your coral.', 'Let a small seaweed patch stay, or fill in the crevices near the coral.', P.filter(p => p.hurt > 0 || p.hp < CONFIG.polypHp));
@@ -7597,7 +7599,9 @@ function findProblems() {
   if (starN()) { const sf = game.starfish.filter(f => !f.dead && f.mode !== 'leave'); add('P11', 50, `${sf.length} crown-of-thorns starfish are eating your coral.`, 'Sting each one three times, or grow branching thickets for guard crabs.', P.filter(p => sf.some(f => Math.hypot((p.c + 0.5) * CELL - f.x, (p.r + 0.5) * CELL - f.y) <= 4 * CELL))); }
   if (game.goals.stage === 4) { const ci = crestInfo(); if (ci.run < C.fin.atollCols) add('P15', 25, `Your crest reaches the surface across ${ci.run} of ${C.fin.atollCols} columns.`, 'Fill the gaps at the top: plates and brain coral spread sideways.', P.filter(p => p.r >= 1 && p.r <= 8)); }
   const top = C.reportTop.reduce((a, [from, k]) => n >= from ? k : a, 3);
-  return out.sort((a, b) => b.sev - a.sev).slice(0, top);
+  const seen = new Map(), uniq = [];   // identical lines (two broken tunnels, say) show once
+  for (const o of out.sort((a, b) => b.sev - a.sev)) { const k = o.msg + '|' + o.fix, f = seen.get(k); if (f) { for (const q of o.polys) if (!f.polys.includes(q)) f.polys.push(q); } else { seen.set(k, o); uniq.push(o); } }
+  return uniq.slice(0, top);
 }
 /* ---------- reef ratings: five bars, recomputed every 5 s; the two weakest give advice ---------- */
 const RATING_ISLAND = ['island', 'Island', '#ffd27a', 'Keep sand coming: parrotfish need dead coral, and a crest to keep the sand from washing away.'];
@@ -7849,7 +7853,7 @@ function resAtMouse(rad = 36) {
 }
 function missingOf(r) {   // [what is missing, how to fix it] for the report and the card
   const K = RES[r.kind], p = r.parts || hapParts(r);
-  if (p.broken) return [`its ${K.home} is broken`, `Rebuild the ${K.home}: ${K.shape}.`];
+  if (p.broken) return [`its ${K.home} is broken`, rebuildTip(K)];
   if (!p.food) return [K.foodNo, K.fix];
   if (!p.safe) return ['nibblers keep coming near', 'Sting nibblers off, or grow a guard crab thicket.'];
   if (p.crowd) return ['another of its kind lives too close', 'Space the habitats more than 5 cells apart, or learn Shared homes.'];
