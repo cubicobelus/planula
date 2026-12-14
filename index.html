@@ -9170,7 +9170,7 @@ function childRanges(A, B) {   // each child trait: the rounded average, give or
 }
 function renderX() {
   if (!game.xOpen || game.tree.open) { xEl.style.display = 'none'; return; }   // never over the tree screen
-  const S = game.sp, list = spawners(); let h = '<h4>Spawning and Genetics <i>X to close</i></h4>';
+  const S = game.sp, list = spawners(); let h = '<h4>Spawning and genetics <i>X to close</i></h4>';
   if (has('X3')) {
     h += '<h5>Pairs for the next spawning night</h5>';
     if (!list.length) h += '<div class="xr"><i>No colony is ready to spawn (8 or more polyps, healthy, not bleached).</i></div>';
