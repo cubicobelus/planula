@@ -179,7 +179,8 @@
   #banner h1 { margin: 0; font-size: 64px; font-weight: 700; letter-spacing: 0.06em; } #banner p { margin: 6px 0 0; font-size: 18px; color: #ffe3d3; }
   #banner.show { animation: bshow 3.4s ease-out; }
   #ending { position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center; background: rgba(8, 24, 40, 0.35); color: #e8f6ff; }
-  body.endcard > *:not(#c):not(#ending):not(#ask) { visibility: hidden; } body.endcard #c { filter: blur(3px) brightness(0.7); }
+  body.endcard > *:not(#c):not(#ending):not(#ask) { visibility: hidden; }
+  body.titlecard > *:not(#c):not(#title):not(#ask):not(script) { visibility: hidden; }   /* the title card shows over the scene alone, no HUD */ body.endcard #c { filter: blur(3px) brightness(0.7); }
   #ending.open { display: flex; animation: endfade 2.4s ease-out; } @keyframes endfade { from { opacity: 0; } to { opacity: 1; } }
   #ending .tp { width: min(460px, 92vw); max-height: 94vh; overflow: auto; box-sizing: border-box; padding: 24px 30px 20px; text-align: center; border-radius: 18px; background: linear-gradient(180deg, rgba(40, 96, 118, 0.94), rgba(8, 36, 58, 0.96)); border: 1px solid rgba(255, 230, 190, 0.35); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5); }
   #ending h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 0.06em; color: #ffeccc; } #ending p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: #d6efe8; }
@@ -1373,9 +1374,9 @@ function openTitle() {
   const t = document.getElementById('title');
   t.innerHTML = `<div class="tp"><h1>${CONFIG.title}</h1><p>You are a coral larva, smaller than a grain of rice. Find rock, settle, and grow. Grow your colony into a reef, and one day your reef will rise out of the sea as an island.</p>` +
     `<div class="ladder">${STAGES.map(s => s.end ? islandSvg(24) : `<b>${s.name}</b><span class="a">&rarr;</span>`).join('')}</div><div class="go">Press any key or click to begin</div>${SAVE.on ? '<button class="newgame">New game</button>' : ''}<div class="credit">A GAME BY CUBICOBELUS</div></div>`;
-  t.classList.add('open'); game.titleOn = true;
+  t.classList.add('open'); document.body.classList.add('titlecard'); game.titleOn = true;
 }
-function closeTitle() { game.titleOn = false; document.getElementById('title').classList.remove('open'); last = performance.now(); }
+function closeTitle() { game.titleOn = false; document.getElementById('title').classList.remove('open'); document.body.classList.remove('titlecard'); last = performance.now(); }
 // a brief hold of the world's clock (only the frame loop applies it, any input ends it)
 function beat(secs, scale) { if (!game.slow || game.slow.t < secs) game.slow = { t: secs, life: secs, scale }; }
 function revealBeat() {
