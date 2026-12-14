@@ -553,6 +553,13 @@ const CONFIG = {
   },
 };
 
+// every add or remove of a cell bumps a counter, so coralSig() can tell at once that the coral changed
+let CELLVER = 0;
+class CellMap extends Map {
+  set(k, v) { CELLVER++; return super.set(k, v); }
+  delete(k) { CELLVER++; return super.delete(k); }
+  clear() { CELLVER++; super.clear(); }
+}
 const game = {
   time: 0,
   arm: null,                 // 'sting' | 'frag' | 'guide': a bar button armed, the next canvas click fires it (not saved)
@@ -562,7 +569,7 @@ const game = {
   rows: Math.ceil(CONFIG.worldH / CONFIG.cell),
   grid: null,                // 0 water, 1 rock
   floorRow: null,
-  cells: new Map(),          // "c,r" -> {kind:'polyp'|'skel', ref}
+  cells: new CellMap(),      // "c,r" -> {kind:'polyp'|'skel', ref}
   polyps: [],
   skeletons: [],
   active: null,
@@ -2510,7 +2517,7 @@ const resN = k => { let n = 0; for (const r of game.res.list) if (r.kind === k &
 const resLive = r => r.mode !== 'leave' && !r.gone;
 function syncHabs(force) {   // find the shapes, then match them to the habitats we know
   const R = game.res, C = CONFIG.res, now = game.time;
-  const sig = [cellSig(game.polyps), cellSig(game.skeletons), game.polyps.length, game.skeletons.length, typeSig(), game.seaweed.size, game.goals.stage].join(',');
+  const sig = [coralSig().cp, coralSig().cs, game.polyps.length, game.skeletons.length, coralSig().ty, game.seaweed.size, game.goals.stage].join(',');
   if (!force && sig === R.sig) return;
   R.sig = sig; buildOcc();
   const found = findHabs(R.habs).filter(f => game.goals.stage >= C[f.kind].stage), claimed = new Set();
@@ -4626,6 +4633,19 @@ function polypPos(p) {
 const palFor = kind => kind === 'skel' ? SKEL_PAL : has('F3') ? ALGAE_PAL : CORAL_PAL;
 const TYPE_TINT = { plate: [242, 204, 84], brain: [112, 172, 118], fan: [178, 112, 200] }, TYPE_TINT_K = 0.82;   // each type's base colour, mixed into the polyp colour (the lineage hue still rotates it)
 const typeSig = () => { let s = 0; for (const p of game.polyps) s = (s * 7 + (TYPE_IDX[typeOf(p)] || 0) + 1) % 1000003; return s; };
+// one shared signature of all the coral (cells, skeletons, types), recomputed only when the game clock, a cell, a list or a dev type change says it may differ
+const CSIG = { t: NaN, ver: -1, tv: -1, p: null, s: null, np: -1, ns: -1, str: '', cp: 0, cs: 0, ty: 0, an: 0, gen: 0 };
+let CTYPEVER = 0;
+function coralDirty() { CTYPEVER++; }
+function coralSig() {
+  const C = CSIG, P = game.polyps, S = game.skeletons;
+  if (C.t !== game.time || C.ver !== CELLVER || C.tv !== CTYPEVER || C.p !== P || C.s !== S || C.np !== P.length || C.ns !== S.length) {
+    C.t = game.time; C.ver = CELLVER; C.tv = CTYPEVER; C.p = P; C.s = S; C.np = P.length; C.ns = S.length;
+    C.cp = cellSig(P); C.cs = cellSig(S); C.ty = typeSig(); C.str = C.cp + ',' + C.cs + ',' + C.ty;
+    let an = 0; for (const p of P) { const t = typeOf(p); if (t !== 'branch') an += 1 + TYPE_IDX[t]; } C.an = an; C.gen++;
+  }
+  return C;
+}
 const TPAL = new Map();
 function typePal(pal, u) {   // the palette with the polyp's type colour mixed in (branching and the anemone keep the coral palette)
   const tt = u.kind !== 'skel' && TYPE_TINT[typeOf(u.q || u)]; if (!tt) return pal;
@@ -4845,7 +4865,7 @@ function wildSync() {
   const sig = game.polyps.length + ',' + game.skeletons.length + ',' + game.cells.size;
   if (WT.t === game.time && WT.sig === sig) return WT.info;
   WT.t = game.time; WT.sig = sig;
-  const full = sig + ',' + cellSig(game.polyps) + ',' + cellSig(game.skeletons) + ',' + typeSig();
+  const full = sig + ',' + coralSig().str;
   if (WT.full === full) return WT.info;
   WT.full = full;
   WT.info = wildBuild(game.polyps, game.skeletons);
@@ -5052,7 +5072,7 @@ function styleLayer(M, st, kind) {
 }
 function ensureStyle() {   // rebuild only when cells change (or a newcomer finishes growing in)
   const L = game.look, st = L.coral, live = game.polyps.reduce((n, p) => n + (growOf(p) >= 1 ? 1 : 0), 0);
-  const sig = [st, has('F3') ? 1 : 0, live, cellSig(game.polyps), cellSig(game.skeletons), typeSig(), game.linVer || 0].join('|');
+  const sig = [st, has('F3') ? 1 : 0, live, coralSig().cp, coralSig().cs, coralSig().ty, game.linVer || 0].join('|');
   if (L.csSig === sig) return;
   L.csSig = sig;
   const M = buildModel(st);
@@ -6345,7 +6365,7 @@ function drawResidents(t) {
 function render() {
   const t = game.time, L = game.look, on = L.on, shk = game.stormPw * CONFIG.stormShake;
   game.shx = shk * (Math.sin(t * 53) + Math.sin(t * 31.7)) * 0.5; game.shy = shk * (Math.sin(t * 61 + 1) + Math.sin(t * 27.3)) * 0.5;   // a slight camera shake in a storm
-  L.sigP = cellSig(game.polyps) + typeSig() * 3 + (has('F3') ? 7 : 0) + (game.linVer || 0) * 11; L.sigS = cellSig(game.skeletons);
+  L.sigP = coralSig().cp + coralSig().ty * 3 + (has('F3') ? 7 : 0) + (game.linVer || 0) * 11; L.sigS = coralSig().cs;
   const sm = L.sigP + L.sigS * 7 + (on.organic ? 1 : 0);
   if (sm !== L.sigM) { L.sigM = sm; refreshMask(); }
   if (L.coral) ensureStyle(); else if (on.organic) ensureCoral();
@@ -7280,8 +7300,10 @@ function updateDayNight(dt) {
 const TYPE_IDX = { branch: 0, plate: 1, brain: 2, fan: 3, anemone: 4 };
 const FLD = { sig: null, flow: null, shade: new Map() };
 function fields() {
-  let an = 0; for (const p of game.polyps) if (typeOf(p) !== 'branch') an += 1 + TYPE_IDX[typeOf(p)];
-  const sig = [cellSig(game.polyps), cellSig(game.skeletons), game.polyps.length, game.skeletons.length, game.rivals.length, has('F6') ? 1 : 0, an, CONFIG.flowDir, typeSig(), fgRank('plate') >= 1 ? 1 : 0].join(',');
+  const CS = coralSig(), f6s = has('F6') ? 1 : 0, pls = fgRank('plate') >= 1 ? 1 : 0, fk = FLD.fk;
+  if (FLD.sig !== null && fk && fk[0] === CS.gen && fk[1] === game.rivals.length && fk[2] === f6s && fk[3] === CONFIG.flowDir && fk[4] === pls) return FLD;   // nothing changed since the last call
+  FLD.fk = [CS.gen, game.rivals.length, f6s, CONFIG.flowDir, pls];
+  const sig = [CS.cp, CS.cs, game.polyps.length, game.skeletons.length, game.rivals.length, f6s, CS.an, CONFIG.flowDir, CS.ty, pls].join(',');
   if (FLD.sig === sig) return FLD;
   FLD.sig = sig;
   const C = CONFIG, cols = game.cols, rows = game.rows, fl = FLD.flow && FLD.flow.length === cols * rows ? FLD.flow : new Float32Array(cols * rows), d = C.flowDir >= 0 ? 1 : -1;
@@ -7337,7 +7359,7 @@ const skelEdible = q => !(has('S4') && skelRooted(q.c, q.r) && !parrotPatch(q));
 const denseP = p => { let n = 0; for (const [dc, dr] of NB_DIRS) if (livePolypAt(p.c + dc, p.r + dr)) n++; return n >= CONFIG.unl.f5.near; };
 const SUP = { sig: null, str: new Map(), base: new Map(), anch: new Set() };
 function supportMap() {
-  const sig = [cellSig(game.polyps), cellSig(game.skeletons), game.polyps.length, game.skeletons.length, game.rivals.length, has('S4') ? 1 : 0, has('S7') ? 1 : 0, has('S5') ? 1 : 0, has('G5') ? 1 : 0, has('S1') ? 1 : 0, has('T4') ? 1 : 0, game.lineages.length, typeSig(), game.thr.dis.ver, game.thr.dis.seals.size, wormSig(), fgSupSig()].join(',');
+  const sig = [coralSig().cp, coralSig().cs, game.polyps.length, game.skeletons.length, game.rivals.length, has('S4') ? 1 : 0, has('S7') ? 1 : 0, has('S5') ? 1 : 0, has('G5') ? 1 : 0, has('S1') ? 1 : 0, has('T4') ? 1 : 0, game.lineages.length, coralSig().ty, game.thr.dis.ver, game.thr.dis.seals.size, wormSig(), fgSupSig()].join(',');
   if (SUP.sig === sig) return SUP;
   SUP.sig = sig;
   const val = new Map(), pred = new Map(), q = [], anch = new Set(), loopSet = has('S7') ? wildSync().loopCells : null;
@@ -8421,7 +8443,7 @@ function drawDisease(t) {
 /* crown-of-thorns starfish (from Reef crest): they arrive at the dusk of a Wet season along the floor from both edges and eat the nearest unguarded polyp */
 const STAR = { sig: '', walk: null };
 function starWalk() {   // cells a starfish can crawl on: free water that touches rock, skeleton or coral (8 neighbours); cached until the coral changes
-  const sig = [cellSig(game.polyps), cellSig(game.skeletons), game.polyps.length, game.skeletons.length].join(',');
+  const sig = [coralSig().cp, coralSig().cs, game.polyps.length, game.skeletons.length].join(',');
   if (STAR.sig === sig && STAR.walk) return STAR.walk;
   const cols = game.cols, rows = game.rows, w = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
