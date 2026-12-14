@@ -179,7 +179,7 @@
   #banner h1 { margin: 0; font-size: 64px; font-weight: 700; letter-spacing: 0.06em; } #banner p { margin: 6px 0 0; font-size: 18px; color: #ffe3d3; }
   #banner.show { animation: bshow 3.4s ease-out; }
   #ending { position: fixed; inset: 0; z-index: 45; display: none; align-items: center; justify-content: center; background: rgba(8, 24, 40, 0.35); color: #e8f6ff; }
-  body.endcard > *:not(#c):not(#ending) { visibility: hidden; } body.endcard #c { filter: blur(3px) brightness(0.7); }
+  body.endcard > *:not(#c):not(#ending):not(#ask) { visibility: hidden; } body.endcard #c { filter: blur(3px) brightness(0.7); }
   #ending.open { display: flex; animation: endfade 2.4s ease-out; } @keyframes endfade { from { opacity: 0; } to { opacity: 1; } }
   #ending .tp { width: min(460px, 92vw); max-height: 94vh; overflow: auto; box-sizing: border-box; padding: 24px 30px 20px; text-align: center; border-radius: 18px; background: linear-gradient(180deg, rgba(40, 96, 118, 0.94), rgba(8, 36, 58, 0.96)); border: 1px solid rgba(255, 230, 190, 0.35); box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5); }
   #ending h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 0.06em; color: #ffeccc; } #ending p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; color: #d6efe8; }
