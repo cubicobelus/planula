@@ -1052,30 +1052,116 @@ function updateSand(dt) {
     else F.dropT = C.dropEvery;   // nowhere to land: keep the grains banked
   }
 }
+// the beach hump above the waterline across a run of row-0 sand; drawLand and beachY both read it, so palms, birds and turtles stand on what is drawn
+const humpH = R => Math.min(26, 8 + (R.b - R.a + 1) * 3.2) * riseK();
+const humpTop = (R, u, hh) => 4 - hh * Math.pow(Math.sin(Math.PI * u), 0.7) * (0.9 + 0.1 * Math.sin(u * 19 + R.a));
+// the sand body: each connected group is one soft landform, built into a canvas and cached until the land (or what it rests on) changes
+const LANDC = { sig: '', groups: [] };
+const sandBase = (wy, t) => [238 + (205 - 238) * t, 216 + (174 - 216) * t, 166 + (116 - 166) * t];
+function landSig() {
+  let h = game.land.length;
+  for (const q of game.land) {
+    const fresh = game.time - q.born < 0.7 ? 1 : 0;
+    const bits = (!landAt(q.c, q.r + 1) && sandSolid(q.c, q.r + 1) ? 1 : 0) | (sandSolid(q.c - 1, q.r) && !landAt(q.c - 1, q.r) ? 2 : 0) | (sandSolid(q.c + 1, q.r) && !landAt(q.c + 1, q.r) ? 4 : 0) | (fresh << 3);
+    h = (Math.imul(h, 33) + q.c * 7919 + q.r * 104729 + bits * 31) | 0;
+  }
+  return h + ',' + game.fin.ver;
+}
+function buildLandGroup(cells) {
+  NZ = NZ || makeNoise();
+  let c0 = 1e9, c1 = -1, r0 = 1e9, r1 = -1;
+  for (const q of cells) { if (q.c < c0) c0 = q.c; if (q.c > c1) c1 = q.c; if (q.r < r0) r0 = q.r; if (q.r > r1) r1 = q.r; }
+  const wx0 = (c0 - 1) * CELL, wy0 = r0 * CELL - 8, GW = (c1 - c0 + 3) * CELL, GH = (r1 + 1) * CELL + 16 - wy0;
+  const S = 1.25, RW = Math.round(GW * S), RH = Math.round(GH * S), s1 = 4.5 * S, s2 = 11 * S, M = Math.ceil(s2 * 3);
+  const fadeB = new Set();
+  const src = mkCanvas(RW + 2 * M, RH + 2 * M), g = src.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, src.width, src.height); g.fillStyle = '#fff';
+  const X = x => M + (x - wx0) * S, Y = y => M + (y - wy0) * S;
+  for (const q of cells) {
+    const x = q.c * CELL, yT = q.r === 0 ? 5 : q.r * CELL, yB = (q.r + 1) * CELL, below = !landAt(q.c, q.r + 1) && sandSolid(q.c, q.r + 1);
+    if (below) fadeB.add(key(q.c, q.r));
+    g.fillRect(X(x) - 0.5, Y(yT), CELL * S + 1, (yB + (below ? 10 : 0) - yT) * S);
+    const open = !landAt(q.c, q.r + 1) && !below;   // the lowest sand of a column slopes out like a bank; higher cells only a little
+    for (const side of [-1, 1]) {
+      const nc = q.c + side; if (landAt(nc, q.r) || sandSolid(nc, q.r)) continue;
+      const f = CELL * (open ? 0.6 : 0.22) * (0.7 + 0.6 * hash2(q.c, q.r, side > 0 ? 7 : 8)), ex = side < 0 ? x : x + CELL;
+      g.beginPath(); g.moveTo(X(ex), Y(yT + (yB - yT) * 0.25)); g.lineTo(X(ex + side * f), Y(yB)); g.lineTo(X(ex), Y(yB)); g.closePath(); g.fill();
+    }
+  }
+  const d1 = blurData(src, s1, -M, -M, RW, RH), d2 = blurData(src, s2, -M, -M, RW, RH);
+  const out = new ImageData(RW, RH), o = out.data, gs = Math.max(2, Math.round(2.2 * S)), slope = Math.max(4, 255 / (s1 * 2.5066)), ox = Math.round(wx0 * S), oy = Math.round(wy0 * S);
+  for (let py = 0; py < RH; py++) {
+    const wy = wy0 + py / S, pyw = py + oy, yu = Math.max(0, py - gs) * RW, yd = Math.min(RH - 1, py + gs) * RW, row = py * RW;
+    const t = clamp((wy - 6) / 90, 0, 1), base = sandBase(wy, t), wet = Math.exp(-Math.pow((wy - 10) / 6, 2));   // darker, wet sand right at the waterline
+    const cyF = Math.floor((wy - 8) / CELL);
+    for (let px = 0; px < RW; px++) {
+      const i = row + px, a0 = d1[i << 2];
+      if (a0 < 30) continue;
+      const pxw = px + ox;
+      let a = a0;
+      if (a0 < 236) a += (nzb(pxw * 0.12, pyw * 0.12) - 0.5) * 36 + (nzb(pxw * 0.45, pyw * 0.45) - 0.5) * 10;
+      let cov = (a - 127.5) / slope + 0.5;
+      if (cov <= 0) continue;
+      if (cov > 1) cov = 1;
+      const wx = wx0 + px / S;
+      if (fadeB.has(key(Math.floor(wx / CELL), cyF))) cov *= 1 - rkStep((cyF + 1) * CELL - 16, (cyF + 1) * CELL + 8, wy);   // sand thins out where it rests on rock or coral
+      if (cov <= 0.01) continue;
+      const xl = px >= gs ? px - gs : 0, xr = px < RW - gs ? px + gs : RW - 1;
+      const gx = d2[(row + xr) << 2] - d2[(row + xl) << 2], gy = d2[(yd + px) << 2] - d2[(yu + px) << 2];
+      const gm = Math.sqrt(gx * gx + gy * gy), e = Math.min(1, gm / 12), lam = (-gx * -0.42 - gy * -0.91) / (gm + 0.5) * e;
+      const nl = NZ[(((pyw * 0.09) | 0) & 511) * 512 + (((pxw * 0.09) | 0) & 511)], nm = NZ[((((pyw * 0.3) | 0) + 40) & 511) * 512 + ((((pxw * 0.3) | 0) + 90) & 511)];
+      let sh = 0.97 + 0.07 * lam + (nl - 0.5) * 0.12 + (nm - 0.5) * 0.06 + 0.012 * Math.sin(wy * 0.5 + nl * 9);   // soft mottling and faint ripples
+      const hh = hash2(pxw, pyw, 91);
+      sh *= 1 + (hh - 0.5) * 0.05;
+      let R = base[0] * sh, G = base[1] * sh, B = base[2] * sh;
+      if (hh > 0.972) { R += 20; G += 20; B += 16; } else if (hh < 0.025) { R *= 0.82; G *= 0.8; B *= 0.74; }   // grains
+      const wm = wet * 0.5; R += (180 - R) * wm; G += (148 - G) * wm; B += (100 - B) * wm;
+      const j = i << 2; o[j] = Math.min(255, R); o[j + 1] = Math.min(255, G); o[j + 2] = Math.min(255, B); o[j + 3] = cov * 255;
+    }
+  }
+  const cv = mkCanvas(RW, RH); cv.getContext('2d').putImageData(out, 0, 0);
+  return { cv, x: wx0, y: wy0, w: GW, h: GH };
+}
+function landRebuildCache() {
+  const settled = game.land.filter(q => game.time - q.born >= 0.7), seen = new Set(), groups = [];
+  const map = new Map(settled.map(q => [key(q.c, q.r), q]));
+  for (const q of settled) {
+    if (seen.has(key(q.c, q.r))) continue;
+    const cells = [], st = [q]; seen.add(key(q.c, q.r));
+    while (st.length) {
+      const a = st.pop(); cells.push(a);
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(a.c + dc, a.r + dr), b = map.get(k); if (b && !seen.has(k)) { seen.add(k); st.push(b); } }
+    }
+    groups.push(buildLandGroup(cells));
+  }
+  LANDC.groups = groups;
+}
 // the island, drawn: warm pale grains piling into a soft bank; row 0 is land, with a beach top that rises above the waterline
 function drawLand(t) {
   if (!game.land.length) return;
-  const sandCol = (c, r) => { const h = hash2(c, r, 41); return `rgb(${Math.round(226 + 14 * h)},${Math.round(200 + 14 * h)},${Math.round(150 + 18 * h)})`; };
+  const sig = landSig();
+  if (sig !== LANDC.sig) { LANDC.sig = sig; landRebuildCache(); }
   ctx.save();
-  for (const q of game.land) {
-    const age = game.time - q.born, fall = age < 0.7 ? 1 - sm01(age / 0.7) : 0, x = q.c * CELL, y = q.r * CELL - fall * CELL * 3;
-    const top = !landAt(q.c, q.r - 1), left = !landAt(q.c - 1, q.r) && !sandSolid(q.c - 1, q.r), right = !landAt(q.c + 1, q.r) && !sandSolid(q.c + 1, q.r);
-    const g = ctx.createLinearGradient(0, y, 0, y + CELL); g.addColorStop(0, '#f4e2b4'); g.addColorStop(0.5, sandCol(q.c, q.r)); g.addColorStop(1, '#cfae72');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(x - 0.5, y - 0.5, CELL + 1, CELL + 1, [top && left ? 11 : 2, top && right ? 11 : 2, 3, 3]); ctx.fill();
-    for (let i = 0; i < 5; i++) {   // grains
-      const gx = x + 3 + hash2(q.c, q.r, 50 + i) * (CELL - 6), gy = y + 3 + hash2(q.c, q.r, 60 + i) * (CELL - 6);
-      ctx.fillStyle = i % 2 ? 'rgba(255,248,225,0.8)' : 'rgba(170,130,70,0.45)'; ctx.fillRect(gx, gy, 2, 2);
-    }
-    if (fall > 0) { ctx.fillStyle = 'rgba(244,226,180,0.5)'; ctx.fillRect(x + CELL * 0.3, y - 14 * fall, 2, 12); ctx.fillRect(x + CELL * 0.65, y - 22 * fall, 2, 14); }
+  for (const G of LANDC.groups) ctx.drawImage(G.cv, G.x, G.y, G.w, G.h);
+  for (const q of game.land) {   // new grains fall in
+    const age = game.time - q.born; if (age >= 0.7) continue;
+    const fall = 1 - sm01(age / 0.7), x = q.c * CELL, y = q.r * CELL - fall * CELL * 3;
+    const g = ctx.createLinearGradient(0, y, 0, y + CELL); g.addColorStop(0, '#f4e2b4'); g.addColorStop(0.5, '#e6cc98'); g.addColorStop(1, '#cfae72');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.roundRect(x - 0.5, y - 0.5, CELL + 1, CELL + 1, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(244,226,180,0.5)'; ctx.fillRect(x + CELL * 0.3, y - 14 * fall, 2, 12); ctx.fillRect(x + CELL * 0.65, y - 22 * fall, 2, 14);
   }
   // a beach top on the land: a soft hump that rises above the surface across each run of row-0 sand
   for (const R of landInfo().runs) {
-    const x0 = R.a * CELL, x1 = (R.b + 1) * CELL, n = R.b - R.a + 1, hh = Math.min(26, 8 + n * 3.2) * riseK();
+    const x0 = R.a * CELL, x1 = (R.b + 1) * CELL, hh = humpH(R), w = x1 - x0 + 10;
     ctx.beginPath(); ctx.moveTo(x0 - 5, 6);
-    for (let k = 0; k <= 16; k++) { const u = k / 16, y = 4 - hh * Math.pow(Math.sin(Math.PI * u), 0.7) * (0.9 + 0.1 * Math.sin(u * 19 + R.a)); ctx.lineTo(x0 - 5 + (x1 - x0 + 10) * u, y); }
+    for (let k = 0; k <= 16; k++) { const u = k / 16; ctx.lineTo(x0 - 5 + w * u, humpTop(R, u, hh)); }
     ctx.lineTo(x1 + 5, 6); ctx.closePath();
-    const g = ctx.createLinearGradient(0, -hh, 0, 8); g.addColorStop(0, '#f8ecc6'); g.addColorStop(1, '#e8d09c');
-    ctx.fillStyle = g; ctx.fill();
+    const gr = ctx.createLinearGradient(0, -hh, 0, 8); gr.addColorStop(0, '#f8ecc6'); gr.addColorStop(1, '#e8d09c');
+    ctx.fillStyle = gr; ctx.fill();
+    if (hh > 3) for (let x = x0 - 3; x < x1 + 3; x += 6) {   // a few grains on the beach, fixed by position
+      const u = (x - x0 + 5) / w, y = humpTop(R, u, hh), d = hash2(Math.round(x), R.a, 13) * Math.max(0, 5.5 - y), yy = y + 1.5 + d;
+      if (yy < 5.5) { ctx.fillStyle = hash2(Math.round(x), R.a, 14) > 0.5 ? 'rgba(255,250,232,0.75)' : 'rgba(176,138,80,0.4)'; ctx.fillRect(x + hash2(Math.round(x), R.a, 15) * 5, yy, 1.6, 1.6); }
+    }
     ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x0 - 9, 7 + Math.sin(t * 2) * 1.2); ctx.lineTo(x0 + 2, 6); ctx.moveTo(x1 - 2, 6); ctx.lineTo(x1 + 9, 7 + Math.sin(t * 2 + 1) * 1.2); ctx.stroke();   // a little foam at each end
   }
   ctx.restore();
@@ -1194,8 +1280,7 @@ function beachY(x) {
   const li = landInfo();
   for (const R of li.runs) {
     const x0 = R.a * CELL - 5, x1 = (R.b + 1) * CELL + 5; if (x < x0 || x > x1) continue;
-    const u = (x - x0) / (x1 - x0), n = R.b - R.a + 1, hh = Math.min(26, 8 + n * 3.2) * riseK();
-    return 4 - hh * Math.pow(Math.sin(Math.PI * u), 0.7) * (0.9 + 0.1 * Math.sin(u * 19 + R.a));
+    return humpTop(R, (x - x0) / (x1 - x0), humpH(R));
   }
   return 6;
 }
@@ -6473,6 +6558,7 @@ function render() {
   drawBackground(t); drawSky(t);
   if (on.layers) drawReef();
   ctx.drawImage(on.organic ? game.rockOrganic : game.rockCanvas, 0, 0, game.cols * CELL, game.rows * CELL);
+  drawRockMass();
   drawSurface(t);
   if (L.coral) drawCoralLayer(L.csSkel);
   else if (on.organic) drawCoralLayer(L.skelLayer);
@@ -9965,16 +10051,120 @@ function updatePlans(dt) {
   if (game.energy <= energyCap() * C.frac) return;
   for (const g of polypGroups(() => true)) { const pl = planOf(g); if (pl === 'off') continue; if (game.energy <= energyCap() * C.frac) break; planBud(g, pl); }
 }
+// ---- cemented rock (S4): one soft limestone mass, built once per change and cached; per frame it is a single drawImage ----
+const RK = { arr: null, sig: '', cv: null, x: 0, y: 0, w: 0, h: 0 };
+const LIME_DEEP = [118, 114, 136], LIME_MID = [176, 156, 150], LIME_SHALLOW = [220, 202, 180];
+const rkStep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function rockMassSig() {
+  const a = game.newRock, n = a.length, q = a[n - 1];
+  return n + ',' + (q ? q.c + ':' + q.r : '') + ',' + game.land.length + ',' + game.fin.ver;
+}
+function buildRockMass() {
+  const arr = game.newRock.filter(q => inBounds(q.c, q.r));
+  RK.arr = game.newRock; RK.sig = rockMassSig(); RK.cv = null;
+  if (!arr.length) return;
+  NZ = NZ || makeNoise();
+  let c0 = 1e9, c1 = -1, r0 = 1e9, r1 = -1;
+  for (const q of arr) { if (q.c < c0) c0 = q.c; if (q.c > c1) c1 = q.c; if (q.r < r0) r0 = q.r; if (q.r > r1) r1 = q.r; }
+  c0--; c1++; r0--; r1++;
+  const nw = c1 - c0 + 1, nh = r1 - r0 + 1, isNew = new Set(arr.map(q => key(q.c, q.r)));
+  const flag = new Uint8Array(nw * nh);   // 1 = cemented here, 2 = other solid (base rock, sand), 0 = water
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) flag[(r - r0) * nw + c - c0] = isNew.has(key(c, r)) ? 1 : isRock(c, r) ? 2 : 0;
+  const fAt = (c, r) => c < c0 || c > c1 || r < r0 || r > r1 ? 2 : flag[(r - r0) * nw + c - c0];
+  const S = Math.min(1.25, Math.sqrt(2.6e6 / (nw * nh * CELL * CELL))), GW = nw * CELL, GH = nh * CELL, RW = Math.round(GW * S), RH = Math.round(GH * S);
+  const s1 = 9 * S, s2 = 16 * S, s3 = 6 * S, M = Math.ceil(s2 * 3);
+  const mk = fn => { const cv = mkCanvas(RW + 2 * M, RH + 2 * M), g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = '#fff'; fn(g); return cv; };
+  const src = mk(g => {
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const f = fAt(c, r); if (!f) continue;
+      let xa = 0, xb = 0, ya = 0, yb = 0;
+      if (f === 1) {   // exposed sides of the cemented cells are pulled in by a hashed amount so the outline is never cell aligned
+        const j = k => (hash2(c, r, k) - 0.42) * 18;
+        if (!fAt(c - 1, r)) xa = j(1); if (!fAt(c + 1, r)) xb = j(2); if (!fAt(c, r - 1)) ya = j(3); if (!fAt(c, r + 1)) yb = j(4);
+      }
+      g.fillRect(M + ((c - c0) * CELL + xa) * S - 0.5, M + ((r - r0) * CELL + ya) * S - 0.5, (CELL - xa - xb) * S + 1, (CELL - ya - yb) * S + 1);
+    }
+  });
+  const oth = mk(g => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (fAt(c, r) === 2) g.fillRect(M + (c - c0) * CELL * S - 0.5, M + (r - r0) * CELL * S - 0.5, CELL * S + 1, CELL * S + 1); });
+  const d1 = blurData(src, s1, -M, -M, RW, RH), d2 = blurData(src, s2, -M, -M, RW, RH), d3 = blurData(oth, s3, -M, -M, RW, RH);
+  const out = new ImageData(RW, RH), o = out.data, upA = new Float32Array(RW * RH);
+  const LX = -0.42, LY = -0.91, slope = Math.max(4, 255 / (s1 * 2.5066)), gs = Math.max(2, Math.round(2.2 * S)), g1 = 2;
+  const ox = Math.round(c0 * CELL * S), oy = Math.round(r0 * CELL * S), K = CONFIG.look;
+  for (let py = 0; py < RH; py++) {
+    const wy = r0 * CELL + py / S, l = light(wy), pyw = py + oy, cy = Math.floor(py / S / CELL);
+    const base = l < 0.5 ? mix3(LIME_DEEP, LIME_MID, l / 0.5) : mix3(LIME_MID, LIME_SHALLOW, (l - 0.5) / 0.5);
+    const yu = Math.max(0, py - gs) * RW, yd = Math.min(RH - 1, py + gs) * RW, yu1 = Math.max(0, py - g1) * RW, yd1 = Math.min(RH - 1, py + g1) * RW, row = py * RW;
+    for (let px = 0; px < RW; px++) {
+      const i = row + px, a0 = d1[i << 2];
+      if (a0 < 30) continue;
+      if (flag[cy * nw + Math.floor(px / S / CELL)] === 2) continue;
+      const pxw = px + ox;
+      let a = a0;
+      if (a0 < 236) a += (nzb(pxw * 0.16, pyw * 0.16) - 0.5) * 190 + (nzb(pxw * 0.5, pyw * 0.5) - 0.5) * 60;
+      let cov = (a - 127.5) / slope + 0.5;
+      if (cov <= 0) continue;
+      if (cov > 1) cov = 1;
+      cov *= 1 - rkStep(0.12, 0.5, d3[i << 2] / 255);   // melts into the older rock and the sand it joins
+      if (cov <= 0.01) continue;
+      const xl = px >= gs ? px - gs : 0, xr = px < RW - gs ? px + gs : RW - 1;
+      const gx = d2[(row + xr) << 2] - d2[(row + xl) << 2], gy = d2[(yd + px) << 2] - d2[(yu + px) << 2];
+      const gm = Math.sqrt(gx * gx + gy * gy), e = Math.min(1, gm / 12);
+      const lam = (-gx * LX - gy * LY) / (gm + 0.5) * e, up = Math.max(0, gy / (gm + 0.5)) * e;
+      const xl1 = px >= g1 ? px - g1 : 0, xr1 = px < RW - g1 ? px + g1 : RW - 1;
+      const hx = d1[(row + xr1) << 2] - d1[(row + xl1) << 2], hy = d1[(yd1 + px) << 2] - d1[(yu1 + px) << 2], hm = Math.sqrt(hx * hx + hy * hy);
+      const rim = Math.max(0, (-hx * LX - hy * LY) / (hm + 0.5)) * Math.min(1, hm / 22);
+      const n1 = NZ[(pyw & 511) * 512 + (pxw & 511)], nm = NZ[(((pyw * 0.5) | 0) & 511) * 512 + (((pxw * 0.5) | 0) & 511)];
+      const nb = NZ[(((pyw * 0.2) | 0) & 511) * 512 + (((pxw * 0.2) | 0) & 511)], nc = NZ[((((pyw * 0.4) | 0) + 97) & 511) * 512 + ((((pxw * 0.4) | 0) + 211) & 511)];
+      const nl = NZ[(((pyw * 0.07) | 0) & 511) * 512 + (((pxw * 0.07) | 0) & 511)];
+      const nr = nzb(pxw * 0.18 + 101, pyw * 0.18 + 57), npk = nzb(pxw * 0.1 + 200, pyw * 0.1 + 30), ngr = nzb(pxw * 0.13 + 66, pyw * 0.13 + 140);
+      let sh = (0.72 + K.rockLight * lam) * (1 + (nl - 0.5) * K.rockForm + (nb - 0.5) * K.rockForm * 0.6 + (nc - 0.5) * K.rockMid + K.rockStrata * Math.sin(wy * 0.06 + nl * 8));
+      sh *= 1 + (n1 - 0.5) * K.rockFine * 0.8 + (nm - 0.5) * K.rockFine * 0.5;
+      sh *= 1 - 0.3 * (1 - clamp(Math.abs(nr - 0.5) / 0.03, 0, 1));              // meandering crevices
+      sh *= 1 + (((pxw * 73856093) ^ (pyw * 19349663)) & 255) * 0.00035 - 0.045;  // fine grain
+      const rimK = rim * 0.4 * (0.35 + l), j = i << 2;
+      let R = base[0] * sh + 250 * rimK, G = base[1] * sh + 222 * rimK, B = base[2] * sh + 180 * rimK;
+      const pk = 0.3 * rkStep(0.55, 0.78, npk) * (0.25 + 0.6 * up + 0.5 * Math.max(0, lam)) * (0.5 + l);   // faint pink coralline crust
+      R += (222 - R) * pk; G += (150 - G) * pk; B += (160 - B) * pk;
+      const gr = Math.min(0.6, up * 1.0) * rkStep(0.5, 0.68, ngr) * l;                        // green turf on upward faces
+      R += (86 + 40 * l - R) * gr; G += (132 + 50 * l - G) * gr; B += (82 + 14 * l - B) * gr;
+      o[j] = Math.min(255, R); o[j + 1] = Math.min(255, G); o[j + 2] = Math.min(255, B); o[j + 3] = cov * 255;
+      upA[i] = up;
+    }
+  }
+  const cv = mkCanvas(RW, RH), rg = cv.getContext('2d');
+  rg.putImageData(out, 0, 0);
+  rg.globalCompositeOperation = 'source-atop';
+  const gr = rng(77), pr = rng(31);
+  for (let n = 0, N = Math.round(RW * RH / 1400); n < N; n++) {   // small pores and pits, darker deeper in
+    const px = pr() * RW, py = pr() * RH, rad = (1 + pr() * 2.6) * S, dk = 0.25 + 0.3 * pr();
+    rg.fillStyle = `rgba(52,44,60,${dk})`; rg.beginPath(); rg.ellipse(px, py, rad * (1 + pr() * 0.6), rad, pr() * 3, 0, 6.3); rg.fill();
+    rg.fillStyle = 'rgba(255,244,228,0.22)'; rg.beginPath(); rg.ellipse(px - rad * 0.3, py + rad * 0.9, rad * 0.9, rad * 0.35, 0, 0, 6.3); rg.fill();
+  }
+  rg.globalCompositeOperation = 'source-over'; rg.lineCap = 'round';
+  for (let px = 3; px < RW - 3; px += 1.4 + gr() * 1.4) {   // short turf blades along the sunlit tops
+    const ix = Math.floor(px);
+    for (let py = 2; py < RH - 2; py++) {
+      if (o[((py - 1) * RW + ix) * 4 + 3] > 140 || o[(py * RW + ix) * 4 + 3] <= 140) continue;
+      if (upA[(py + 3 < RH ? py + 3 : py) * RW + ix] < 0.5) continue;
+      const l = light((r0 * CELL + py / S)), len = (2 + gr() * 5) * S * (0.45 + l), bend = (gr() - 0.5) * 3 * S;
+      rg.strokeStyle = `rgba(${Math.round(60 + 90 * l + gr() * 25)},${Math.round(110 + 80 * l + gr() * 25)},${Math.round(80 + 20 * l)},${0.55 + 0.35 * gr()})`;
+      rg.lineWidth = (0.9 + gr() * 0.7) * S;
+      rg.beginPath(); rg.moveTo(ix, py + 2 * S); rg.quadraticCurveTo(ix + bend * 0.5, py - len * 0.5, ix + bend * 1.3, py - len); rg.stroke();
+    }
+  }
+  RK.cv = cv; RK.x = c0 * CELL; RK.y = r0 * CELL; RK.w = GW; RK.h = GH;
+}
+function drawRockMass() {
+  if (!game.newRock.length) return;
+  if (RK.arr !== game.newRock || RK.sig !== rockMassSig()) buildRockMass();
+  if (RK.cv) ctx.drawImage(RK.cv, RK.x, RK.y, RK.w, RK.h);
+}
 function drawPlans(t) {
   for (const L of game.plans.labels) {
     ctx.save(); ctx.translate(L.x, L.y - Math.sin(t * 2) * 2); ctx.font = '700 13px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
     ctx.fillStyle = 'rgba(8,30,50,0.75)'; roundRectPath(-30, -13, 60, 18, 8); ctx.fill();
     ctx.fillStyle = '#ffe3a0'; ctx.fillText((L.plan === 'up' ? '\u25B2 ' : L.plan === 'wide' ? '\u25C4\u25BA ' : '\u25A0 ') + PLAN_NAME[L.plan], 0, 0);
     ctx.restore();
-  }
-  for (const q of game.newRock) {   // S4: dead coral that cemented into rock
-    const g = ctx.createLinearGradient(0, q.r * CELL, 0, (q.r + 1) * CELL); g.addColorStop(0, '#b09886'); g.addColorStop(1, '#8a7870');
-    ctx.fillStyle = g; roundRectPath(q.c * CELL - 0.5, q.r * CELL - 0.5, CELL + 1, CELL + 1, 6); ctx.fill();
   }
 }
 
