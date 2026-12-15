@@ -5555,10 +5555,19 @@ function refreshMask() {
   g.globalCompositeOperation = 'source-over'; g.drawImage(base, 0, 0);
   g.globalCompositeOperation = 'lighter';
   g.save(); g.scale(base.width / (game.cols * CELL), base.width / (game.cols * CELL));
-  g.fillStyle = 'rgb(0,255,0)';
-  for (const p of game.polyps) { g.beginPath(); g.roundRect(p.c * CELL + 1, p.r * CELL + 1, CELL - 2, CELL - 2, 9); g.fill(); }
-  g.fillStyle = 'rgb(0,0,255)';
-  for (const s of game.skeletons) { g.beginPath(); g.roundRect(s.c * CELL + 1, s.r * CELL + 1, CELL - 2, CELL - 2, 9); g.fill(); }
+  // wild branching: the mask follows the drawn limbs and polyps, so light never picks out square cells in the water between branches
+  const W = game.look.coral === 4 ? wildSync() : null;
+  const paint = (list, col) => {
+    g.fillStyle = col; g.strokeStyle = col; g.lineCap = 'round';
+    for (const q of list) {
+      const u = W && W.get(key(q.c, q.r));
+      if (!u) { g.beginPath(); g.roundRect(q.c * CELL + 1, q.r * CELL + 1, CELL - 2, CELL - 2, 9); g.fill(); continue; }
+      g.beginPath(); g.arc(u.x, u.y, 10, 0, 6.3); g.fill();
+      if (u.par) { g.lineWidth = Math.max(5, u.w + 2); g.beginPath(); g.moveTo(u.par.x, u.par.y); g.lineTo(u.x, u.y); g.stroke(); }
+    }
+  };
+  paint(game.polyps, 'rgb(0,255,0)');
+  paint(game.skeletons, 'rgb(0,0,255)');
   g.restore();
   if (post) post.maskDirty = true;
 }
@@ -6569,7 +6578,7 @@ function render() {
   const t = game.time, L = game.look, on = L.on, shk = game.stormPw * CONFIG.stormShake;
   game.shx = shk * (Math.sin(t * 53) + Math.sin(t * 31.7)) * 0.5; game.shy = shk * (Math.sin(t * 61 + 1) + Math.sin(t * 27.3)) * 0.5;   // a slight camera shake in a storm
   L.sigP = coralSig().cp + coralSig().ty * 3 + (has('F3') ? 7 : 0) + (game.linVer || 0) * 11; L.sigS = coralSig().cs;
-  const sm = L.sigP + L.sigS * 7 + (on.organic ? 1 : 0);
+  const sm = L.sigP + L.sigS * 7 + (on.organic ? 1 : 0) + L.coral * 0.5;   // the mask follows the coral style too
   if (sm !== L.sigM) { L.sigM = sm; refreshMask(); }
   if (L.coral) ensureStyle(); else if (on.organic) ensureCoral();
   setVis(); worldTransform(ctx);
