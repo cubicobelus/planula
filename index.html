@@ -5030,7 +5030,7 @@ function paintMound(g, M, layer, pal, kind) {
 /* ---------- style 4, wild branching: polyps drawn off-grid, limbs only along one spanning tree (cached until cells change) ---------- */
 // where cell (c,r) is drawn when budded from (pc,pr): hash offset up to 35% of a cell, plus a lean away from the parent and a little up
 function wildAt(c, r, pc, pr) {
-  const a = hash2(c, r, 21) * 6.283, d = Math.sqrt(hash2(c, r, 22)) * 0.35 * CELL;
+  const a = hash2(c, r, 21) * 6.283, d = (0.1 + 0.9 * Math.sqrt(hash2(c, r, 22))) * 0.5 * CELL;
   let x = Math.cos(a) * d, y = Math.sin(a) * d;
   if (pc !== undefined) { const dx = c - pc, dy = r - pr, m = Math.hypot(dx, dy) || 1; x += dx / m * 3; y += dy / m * 3 - (dy === 0 ? 4.5 : 1.5); }   // sideways growth leans up a little more
   const m = Math.hypot(x, y), mx = 0.47 * CELL; if (m > mx) { x *= mx / m; y *= mx / m; }
@@ -5075,7 +5075,7 @@ function wildBuild(polys, skels) {   // the spanning tree of any group of cells 
   for (const u of list) if (!u.par) sz(u);
   for (const u of list) {
     const p = u.par, xy = wildAt(u.c, u.r, p ? p.c : undefined, p ? p.r : undefined); u.x = xy[0]; u.y = xy[1];
-    u.w = Math.min(12, 2.6 + 1.25 * Math.sqrt(u.size));   // limb width: thick at the base, thin at the tips
+    u.w = Math.min(14, 2.2 + 1.35 * Math.sqrt(u.size));   // limb width: thick at the base, thin at the tips
     const tp = u.kind === 'skel' ? 'skel' : typeOf(u.q); u.tp = tp;
     if (tp === 'plate') u.w = CONFIG.draw.plateStalk; else if (tp === 'fan') u.w = CONFIG.draw.fanStalk; else if (tp === 'brain') u.w = CONFIG.draw.brainW;
     u.sz = clamp(0.7 + 0.5 * hash2(u.c, u.r, 23) + (u.kids.length ? 0.04 * Math.min(3, Math.sqrt(u.size)) : -0.12), 0.7, 1.2);
@@ -5096,6 +5096,18 @@ function wildBuild(polys, skels) {   // the spanning tree of any group of cells 
     const d1 = [u.c - P.c, u.r - P.r], d2 = [k.c - u.c, k.r - u.r];
     if (d1[0] * d2[0] + d1[1] * d2[1] !== 0) continue;   // only a right-angle turn
     u.x += (d2[0] - d1[0]) * 0.1 * CELL; u.y += (d2[1] - d1[1]) * 0.1 * CELL; lim(u);   // toward the inside of the turn
+  }
+  // drawing only: relax each node toward the line between its parent and its main kid, so a limb runs on in a smooth bow instead of stair-stepping along the grid (still inside the 47% clamp)
+  for (let it = 0; it < 2; it++) for (const u of list) {
+    const P = u.par, k = u.main; if (!P || !k || u.tp === 'plate' || u.tp === 'brain' || u.tp === 'fan') continue;
+    u.x += ((P.x + k.x) / 2 - u.x) * 0.3; u.y += ((P.y + k.y) / 2 - u.y) * 0.3; lim(u);
+  }
+  // drawing only: each polyp's size, tilt and the lean of its tentacle crown (outward from its parent, a little up)
+  for (const u of list) {
+    const P = u.par, h = k => hash2(u.c, u.r, k);
+    u.tilt = (h(60) - 0.5) * 0.5; u.sz = clamp(u.sz * (0.85 + 0.3 * h(61)), 0.6, 1.3);
+    let ga = P ? Math.atan2(u.y - P.y, u.x - P.x) + Math.PI / 2 : 0; if (ga > Math.PI) ga -= 6.283;
+    u.lean = clamp(ga, -1.3, 1.3) * 0.45 + (h(62) - 0.5) * 0.5;   // radians off straight up
   }
   // fusion: touching cells that are not parent and child get a limb between them, so loops close into a lattice
   const dn = u => { if (u.dn === undefined) { let n = 0; for (const [a, b] of NB8) if (nodes.has(key(u.c + a, u.r + b))) n++; u.dn = n >= 3; } return u.dn; };
@@ -5137,10 +5149,10 @@ function paintWild(g, M, layer, pal, kind) {
   for (const u of layer) {
     curRim = typePal(pal, u).rim; const P = u.par, col = colOf(u), h = k => hash2(u.c, u.r, k), fm = u.kind === 'skel' ? 0 : linOf(u.q).traits.form - 3;   // form: limbs lean up and branch more (or less)
     limb([[u.x, u.y], [u.x + 0.01, u.y]], u.w, u.w, col, col);   // joint
-    for (const f of u.fuse || []) {   // a fusion limb to a touching cell that is not its parent or child
-      const v = f.v; if (!v.live) continue;
-      const dx = v.x - u.x, dy = v.y - u.y, L = Math.hypot(dx, dy) || 1, bow = (hash2(u.c, u.r, 31 + (f.diag ? 1 : 0)) - 0.5) * 0.35 * L, fw = Math.max(2.4, Math.min(u.w, v.w) * 0.8);
-      limb(quad([u.x, u.y], [u.x + dx / 2 - dy / L * bow, u.y + dy / 2 + dx / L * bow - 1], [v.x, v.y], 6), fw, fw, col, colOf(v));
+    for (const f of u.fuse || []) {   // a real bracing loop only (short fusions are the little grid squares, so they are not drawn): the two limbs grow into each other in a swollen join
+      const v = f.v; if (!f.loop || !v.live) continue;
+      const dx = v.x - u.x, dy = v.y - u.y, L = Math.hypot(dx, dy) || 1, bow = (hash2(u.c, u.r, 31 + (f.diag ? 1 : 0)) - 0.5) * 0.5 * L, fw = Math.max(2.8, Math.min(u.w, v.w) * 0.75);
+      limb(quad([u.x, u.y], [u.x + dx / 2 - dy / L * bow, u.y + dy / 2 + dx / L * bow - 1], [v.x, v.y], 6), fw, fw, col, colOf(v), [fw * 0.8, fw * 0.95, fw * 1.2, fw * 1.35, fw * 1.2, fw * 0.95, fw * 0.8]);
     }
     let ux = 0, uy = -1;
     if (P) {
@@ -5153,7 +5165,7 @@ function paintWild(g, M, layer, pal, kind) {
       const t0 = G ? bl(un([G.x, G.y], [P.x, P.y]), dir) : dir, t1 = K ? bl(dir, un([u.x, u.y], [K.x, K.y])) : dir, hl = L / 3;
       const c1 = [P.x + t0[0] * hl + nx * b1 * (1 + 0.3 * fm), P.y + t0[1] * hl + ny * b1 * (1 + 0.3 * fm) - (0.06 + 0.04 * fm) * L], c2 = [u.x - t1[0] * hl + nx * b2 * (1 + 0.3 * fm), u.y - t1[1] * hl + ny * b2 * (1 + 0.3 * fm) - (0.03 + 0.02 * fm) * L];
       for (let i = 0; i <= 10; i++) { const t = i / 10, a = (1 - t) ** 3, b = 3 * t * (1 - t) ** 2, c = 3 * t * t * (1 - t), d = t ** 3; pts.push([a * P.x + b * c1[0] + c * c2[0] + d * u.x, a * P.y + b * c1[1] + c * c2[1] + d * u.y]); }
-      limb(pts, Math.max(u.w, P.w * 0.9), u.w, colOf(P), col);
+      limb(pts, u === P.main || !P.main ? Math.max(u.w, P.w * 0.9) : Math.max(u.w, Math.min(P.w * 0.9, u.w * 1.4 + 0.8)), u.w, colOf(P), col);   // a side branch leaves thinner than the trunk it springs from
       if (u.tp === 'branch' && u.r === P.r && !isRock(u.c, u.r - 1) && !M.nodes.get(key(u.c, u.r - 1)) && h(41) < 0.4) {   // a short upright finger off a sideways limb (decoration only)
         const ang = -Math.PI / 2 + (h(42) - 0.5) * 0.7, len = (0.35 + 0.35 * h(43)) * CELL, ex = Math.cos(ang), ey = Math.sin(ang), sd = h(44) < 0.5 ? -1 : 1, e = [u.x + ex * len, u.y + ey * len];
         limb(quad([u.x, u.y], [u.x + ex * len * 0.5 - ey * sd * 2, u.y + ey * len * 0.5 + ex * sd * 2], e, 5), Math.max(2.4, u.w * 0.7), 1.3, col, mix3(col, pal.lit, 0.45));
@@ -5349,7 +5361,7 @@ function drawPolypStyled(p, t, active) {   // mouth, glow and rings; the tissue 
     if (st === 2 || st === 4) {   // a bright dot on the limb (wild: sized per polyp, paler at the tips)
       const tip = wu && !wu.kids.length;
       ctx.fillStyle = gold ? '#f6dca0' : active ? '#ffe6dc' : tip ? '#ffe3d8' : '#ffcfc2'; ctx.beginPath(); ctx.arc(0, 0, 4 * zs * br, 0, 6.3); ctx.fill();
-      ctx.fillStyle = gold ? '#7a4a22' : '#7a2a3a'; ctx.beginPath(); ctx.arc(0, -0.2, 1.7 * zs * br, 0, 6.3); ctx.fill();
+      ctx.fillStyle = gold ? '#7a4a22' : '#7a2a3a'; ctx.beginPath(); ctx.ellipse(0, -0.2, 1.9 * zs * br, 1.4 * zs * br, wu ? wu.tilt : 0, 0, 6.3); ctx.fill();
     } else if (st === 3) {   // a dimple with a lit lower lip
       ctx.fillStyle = gold ? '#5c3a1c' : '#5a1a30'; ctx.beginPath(); ctx.ellipse(0, -0.3, 3.6 * br, 2.8 * br, 0, 0, 6.3); ctx.fill();
       ctx.strokeStyle = active ? 'rgba(255,240,228,0.9)' : 'rgba(255,226,208,0.7)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.ellipse(0, -0.3, 4.1 * br, 3.3 * br, 0, 0.1, Math.PI - 0.1); ctx.stroke();
@@ -5995,9 +6007,9 @@ function drawPolypTentacles(t) {
     } else if (p.anemone) {
       // the crown above is its tentacles
     } else if (game.look.coral) {
-      const S = CTENT[game.look.coral], e = growOf(p);
+      const S = CTENT[game.look.coral], e = growOf(p), ln = game.look.coral === 4 ? (wildSync().get(key(p.c, p.r)) || 0).lean || 0 : 0;   // wild: the crown leans away from the parent limb
       for (let k = 0; k < S.n; k++) {
-        const a = -Math.PI / 2 + (k - (S.n - 1) / 2) * S.sp + Math.sin(t * 0.8 + p.seed + k) * 0.2, l = (S.len + (k % 2) * 2 + 1.5 * Math.sin(t * 0.7 + p.seed * 2 + k)) * tentScale() * e;
+        const a = -Math.PI / 2 + ln + (k - (S.n - 1) / 2) * S.sp + Math.sin(t * 0.8 + p.seed + k) * 0.2, l = (S.len + (k % 2) * 2 + 1.5 * Math.sin(t * 0.7 + p.seed * 2 + k)) * tentScale() * e;
         tentacle(cc.x + Math.cos(a) * S.r, cc.y + Math.sin(a) * S.r - 1, cc.x + Math.cos(a) * l, cc.y + Math.sin(a) * l - 1, k, 1.4, S.w, has('F3') ? '#e8bf78' : '#f6a89c', t, 2.5);
       }
     } else if (game.look.on.organic) {
