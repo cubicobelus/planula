@@ -574,7 +574,7 @@ const CONFIG = {
   dayCycle: 120, dayLen: 80, dayFade: 8, planktonDay: 0.9, planktonNight: 3, nightRise: 55, nightRiseDecay: 0.045, nightSpawnRate: 40, planktonLeave: 0.8, nightToasts: 3,
   nightDark: 0.62, nightGlow: 1.0, nightAutoRadius: 1.3, nightAutoEnergy: 2.4, nightHand: 1, revealNightPlankton: 40,
   // flow (current along each row from the upstream edge) and shading
-  flowDir: 1, flowTurn: { from: 3, chance: 0.5, warn: 30 }, flowRegain: 0.08, flowFloor: 0.25, flowBlock: { branch: 0.15, anemone: 0.10, plate: 0.25, brain: 0.60, fan: 0.30, skel: 0.30, rock: 1.0 }, flowStreaks: 220,
+  flowDir: 1, flowTurn: { from: 3, chance: 0.5, warn: 30 }, flowRegain: 0.08, flowFloor: 0.25, flowBlock: { branch: 0.15, anemone: 0.10, plate: 0.25, brain: 0.60, fan: 0.30, skel: 0.30, rock: 1.0 }, flowStreaks: 130,
   shadeRows: 8, shade: { branch: 0.12, anemone: 0.05, plate: 0.45, brain: 0.20, fan: 0.05, skel: 0.10 }, plateSideShade: 0.5, shadeLowLight: 0.25,
   // reef report
   reportAutoSecs: 7, reportHiSecs: 5, reportTop: [[0, 3], [100, 4], [200, 5]], reportFlowLow: 0.3, reportFlowN: 8, reportWeakN: 10, reportArmN: 8, reportShadeN: 10, reportHotN: 15, reportFullSecs: 30, reportTreeSecs: 60,
@@ -4781,7 +4781,7 @@ function present() {
     g.uniform2f(u.uMouse, game.mouse.sx * v.dpr, game.mouse.sy * v.dpr);
     g.uniform4f(u.uFx1, L.caustics ? 1 : 0, L.shafts ? 1 : 0, L.bloom ? 1 : 0, L.haze ? 1 : 0);
     g.uniform1f(u.uFx2, L.wobble ? 1 : 0);
-    g.uniform4f(u.uT1, K.causticStrength * (0.45 + 0.55 * dl0), K.shaftStrength * dl0, K.bloomStrength * (1 + 0.5 * (1 - dl0)), K.hazeStrength);
+    g.uniform4f(u.uT1, K.causticStrength * (0.22 + 0.78 * dl0), K.shaftStrength * dl0, K.bloomStrength * (0.6 + 0.4 * dl0), K.hazeStrength);
     g.uniform4f(u.uT2, K.wobblePx * v.dpr, K.vignette, K.grade, K.causticScale);
     g.uniform3f(u.uT3, K.hazeFar, K.wobbleClear * v.dpr, K.causticDepthPow);
   });
@@ -5334,12 +5334,13 @@ function drawGrowing(p, e, pos) {
   ctx.restore();
 }
 // sea fans: a flat lattice of fine forking branches, drawn live so it sways with the current (a little exaggerated, more in a storm)
+const bleachK = p => p.bl ? clamp(p.bl.t / CONFIG.threat.heat.whiten, 0, 1) : 0;   // how far a polyp has turned white
 function drawFans(t) {
   const D = CONFIG.draw, amp = D.fanSway + game.stormPw * D.fanStorm, lean = 0.12 * (CONFIG.flowDir >= 0 ? 1 : -1), pal = palFor('poly');
   for (const p of game.polyps) {
     if (typeOf(p) !== 'fan') continue;
     const e = growOf(p); if (e <= 0.02) continue;
-    const q = polypPos(p), base = mix3(TYPE_TINT.fan, [255, 235, 245], 0.15), col = p.lin ? linTint(base, game.lineages[p.lin]) : base, n = D.fanRays, L0 = D.fanLen * e;
+    const q = polypPos(p), base = mix3(TYPE_TINT.fan, [255, 235, 245], 0.15), own = p.lin ? linTint(base, game.lineages[p.lin]) : base, col = p.bl ? mix3(own, [222, 230, 238], bleachK(p)) : p.inf ? mix3(own, [112, 112, 62], 0.75) : own, n = D.fanRays, L0 = D.fanLen * e;
     const sw = (s, k) => amp * s * s * Math.sin(t * 1.15 + p.seed * 3 + k * 0.5 + s * 1.4);   // sideways bend, more towards the tips
     const rays = [];
     for (let i = 0; i < n; i++) {
@@ -5385,17 +5386,6 @@ function drawPolypStyled(p, t, active) {   // mouth, glow and rings; the tissue 
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 28, 0, 6.3); ctx.fill();
     ctx.strokeStyle = `rgba(255,240,225,${0.7 + 0.3 * sp})`; ctx.lineWidth = 1.6; ctx.beginPath();
     const a = p.seed * 3; ctx.moveTo(-9 * Math.cos(a), -9 * Math.sin(a)); ctx.lineTo(-2, 1); ctx.lineTo(1, -2); ctx.lineTo(9 * Math.cos(a), 9 * Math.sin(a)); ctx.stroke();
-  }
-  if (p.worm) {   // boring worms: a faint pulsing outline, dark bore holes and pale cracks
-    const wp = 0.5 + 0.5 * Math.sin(t * 2.4 + p.seed), a = p.seed * 5;
-    ctx.strokeStyle = `rgba(230,170,90,${0.28 + 0.2 * wp})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, 15, 0, 6.3); ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,240,215,0.8)'; ctx.lineWidth = 1; ctx.beginPath();
-    ctx.moveTo(-8 * Math.cos(a), -8 * Math.sin(a)); ctx.lineTo(-2, 3); ctx.lineTo(3, -1); ctx.lineTo(8 * Math.cos(a + 0.6), 8 * Math.sin(a + 0.6)); ctx.stroke();
-    for (let i = 0; i < 3; i++) {
-      const b = a + i * 2.1, hx = 8 * Math.cos(b), hy = 8 * Math.sin(b);
-      ctx.fillStyle = 'rgba(40,18,12,0.85)'; ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, 6.3); ctx.fill();
-      ctx.strokeStyle = 'rgba(255,225,190,0.7)'; ctx.lineWidth = 0.8; ctx.stroke();
-    }
   }
   if (p.lin) {   // a mutant lineage glows in its own colour
     const hc = mix3(linRgb(game.lineages[p.lin]), [255, 235, 225], 0.35), g = ctx.createRadialGradient(0, 0, 3, 0, 0, 22);
@@ -5772,8 +5762,9 @@ function drawSnow(t) {
     let sy = s.y * v.h + t * s.sp * c.zoom * f - c.y * c.zoom * f * 0.6;
     sx = ((sx % v.w) + v.w) % v.w; sy = ((sy % v.h) + v.h) % v.h;
     const a = K.snowAlpha * (0.25 + 0.75 * f / 1.3) * (0.7 + 0.3 * Math.sin(t * 1.7 + s.ph));
-    ctx.fillStyle = `rgba(214,236,246,${a})`;
-    ctx.beginPath(); ctx.arc(sx, sy, s.sz * f * u * 1.1, 0, 6.3); ctx.fill();
+    const q = s.sz * f * u * 1.1;   // uneven flakes, a few of them long shreds
+    ctx.fillStyle = `rgba(${i % 3 ? '196,222,228' : '226,218,196'},${a * 0.8})`;
+    ctx.beginPath(); ctx.ellipse(sx, sy, q * (i % 5 ? 1.15 : 2), q * 0.7, s.ph + t * 0.15 * (i % 2 ? 1 : -1), 0, 6.3); ctx.fill();
   }
 }
 let FGS = null;
@@ -5834,36 +5825,44 @@ function drawForeground(t) {
 
 /* ---------- look test: plankton sprites ---------- */
 let PLANK = null;
-function buildPlankton() {
-  PLANK = [[170, 255, 215], [165, 232, 255], [255, 240, 182], [255, 204, 218], [214, 202, 255], [255, 96, 214], [236, 120, 255]].map(c => {
-    const cv = mkCanvas(40, 40), g = cv.getContext('2d');
-    let gr = g.createRadialGradient(20, 20, 0, 20, 20, 19);
-    gr.addColorStop(0, `rgba(${c},0.5)`); gr.addColorStop(0.4, `rgba(${c},0.2)`); gr.addColorStop(1, `rgba(${c},0)`);
-    g.fillStyle = gr; g.fillRect(0, 0, 40, 40);
-    gr = g.createRadialGradient(18, 17.5, 0, 20, 20, 6.5);
-    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.45, `rgba(${c},0.98)`); gr.addColorStop(1, `rgba(${c.map(v => Math.round(v * 0.62))},0.9)`);
-    g.fillStyle = gr; g.beginPath(); g.arc(20, 20, 6.5, 0, 6.3); g.fill();
-    g.fillStyle = `rgba(${c.map(v => Math.round(v * 0.4))},0.55)`; g.beginPath(); g.arc(21.5, 21, 1.8, 0, 6.3); g.fill();
+function buildPlankton() {   // five small animals and algae in muted sea colours, painted once each; the last two are the swarm's
+  const mk = (c, form) => {
+    const cv = mkCanvas(64, 64), g = cv.getContext('2d'), dk = c.map(v => Math.round(v * 0.5)), lt = c.map(v => Math.round(v + (255 - v) * 0.55));
+    const halo = g.createRadialGradient(32, 32, 0, 32, 32, 28); halo.addColorStop(0, `rgba(${c},0.34)`); halo.addColorStop(0.45, `rgba(${c},0.1)`); halo.addColorStop(1, `rgba(${c},0)`);
+    g.fillStyle = halo; g.fillRect(0, 0, 64, 64); g.translate(32, 32); g.lineCap = 'round';
+    const body = (rx, ry) => { const b = g.createRadialGradient(rx * 0.25, -ry * 0.4, 0, 0, 0, rx * 1.05); b.addColorStop(0, `rgba(${lt},0.95)`); b.addColorStop(0.55, `rgba(${c},0.86)`); b.addColorStop(1, `rgba(${dk},0.6)`); return b; };
+    const hair = (x0, y0, cx, cy, x1, y1, w = 1.1, a = 0.6) => { g.strokeStyle = `rgba(${lt},${a})`; g.lineWidth = w; g.beginPath(); g.moveTo(x0, y0); g.quadraticCurveTo(cx, cy, x1, y1); g.stroke(); };
+    if (form === 'copepod') {   // a teardrop with two long feelers and a forked tail, swimming to the right
+      hair(7, -2, 8, -13, -5, -17); hair(7, 2, 8, 13, -5, 17); hair(-9, 0, -14, -1, -18, -4); hair(-9, 0, -14, 1, -18, 4);
+      g.fillStyle = body(10, 5.4); g.beginPath(); g.moveTo(10, 0); g.quadraticCurveTo(7, -6.4, -1, -5); g.quadraticCurveTo(-8, -2.6, -11, 0); g.quadraticCurveTo(-8, 2.6, -1, 5); g.quadraticCurveTo(7, 6.4, 10, 0); g.fill();
+      g.fillStyle = `rgba(${dk},0.8)`; g.beginPath(); g.arc(6.4, -0.8, 1.3, 0, 6.3); g.fill();
+    } else if (form === 'diatom') {   // a short chain of glassy cells
+      for (let i = -2; i <= 2; i++) { g.save(); g.translate(i * 6.2, Math.abs(i) * 0.7); g.rotate(i * 0.07); g.fillStyle = body(5, 5); g.beginPath(); g.roundRect(-2.6, -4.6, 5.2, 9.2, 2); g.fill(); g.restore(); }
+    } else if (form === 'larva') {   // a tiny comb of cilia round a bean
+      for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; hair(Math.cos(a) * 6, Math.sin(a) * 4.4, Math.cos(a + 0.2) * 9, Math.sin(a + 0.2) * 7, Math.cos(a + 0.45) * 11, Math.sin(a + 0.45) * 9, 1, 0.5); }
+      g.fillStyle = body(8, 6); g.beginPath(); g.ellipse(0, 0, 8, 5.8, 0, 0, 6.3); g.fill();
+    } else if (form === 'medusa') {   // a thimble jelly: a bell to the right, threads behind
+      for (const y of [-5, -1.6, 1.6, 5]) hair(-1, y, -9, y * 1.5, -17, y * 0.8, 1, 0.45);
+      g.fillStyle = body(9, 8); g.beginPath(); g.moveTo(-2, -7.5); g.bezierCurveTo(12, -8, 12, 8, -2, 7.5); g.quadraticCurveTo(1.6, 0, -2, -7.5); g.fill();
+    } else {   // a round egg with a darker yolk
+      g.fillStyle = body(7, 7); g.beginPath(); g.arc(0, 0, 6.6, 0, 6.3); g.fill(); g.fillStyle = `rgba(${dk},0.5)`; g.beginPath(); g.arc(-1.4, 1, 2.4, 0, 6.3); g.fill();
+    }
     return { cv, c };
-  });
+  };
+  PLANK = [mk([236, 206, 150], 'copepod'), mk([168, 214, 160], 'diatom'), mk([232, 176, 160], 'larva'), mk([176, 206, 226], 'medusa'), mk([222, 222, 178], 'egg'), mk([255, 96, 214], 'copepod'), mk([236, 120, 255], 'larva')];
 }
 function drawPlanktonOrganic(t) {
   if (!PLANK) buildPlankton();
-  ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
   for (const p of game.plankton) {
-    let a = (0.62 + 0.38 * Math.sin(t * 2 + p.ph)) * (p.leave ?? 1);
-    const sw = !!p.sw, sp = sw ? PLANK[5 + Math.floor(p.ph * 997) % 2] : PLANK[Math.floor(p.ph * 997) % 5], sc = (0.82 + ((p.ph * 131) % 1) * 0.62) * (sw ? 1.15 : 1);   // a swarm: hot magenta (stands out against lit coral), bigger, with a wide halo
-    const R = CONFIG.planktonRadius * sc, d = R / 6.5 * 20, ang = p.ph * 3 + Math.sin(t * 0.6 + p.ph) * 0.6;
-    if (sw) { a = Math.min(1, a * 1.15) * Math.min(1, p.age / 1.5); ctx.globalAlpha = a * 0.12; ctx.drawImage(sp.cv, p.x - d * 1.9, p.y - d * 1.9, d * 3.8, d * 3.8); }
-    ctx.globalAlpha = a;
-    ctx.drawImage(sp.cv, p.x - d, p.y - d, d * 2, d * 2);
-    const bx = p.x - Math.cos(ang) * R * 0.9, by = p.y - Math.sin(ang) * R * 0.9, w = Math.sin(t * 3.2 + p.ph * 5) * R * 0.7;
-    ctx.strokeStyle = `rgba(${sp.c},0.38)`; ctx.lineWidth = Math.max(0.7, R * 0.24);
-    ctx.beginPath(); ctx.moveTo(bx, by);
-    ctx.quadraticCurveTo(bx - Math.cos(ang) * R * 1.0 - Math.sin(ang) * w, by - Math.sin(ang) * R * 1.0 + Math.cos(ang) * w, bx - Math.cos(ang) * R * 1.9, by - Math.sin(ang) * R * 1.9);
-    ctx.stroke();
+    let a = (0.84 + 0.16 * Math.sin(t * 2 + p.ph)) * (p.leave ?? 1);
+    const sw = !!p.sw, sp = sw ? PLANK[5 + Math.floor(p.ph * 997) % 2] : PLANK[Math.floor(p.ph * 997) % 5], u = (p.ph * 131) % 1;   // a swarm: hot magenta (stands out against lit coral), bigger, with a wide halo
+    const R = CONFIG.planktonRadius * (sw ? 1.05 + u * 0.6 : 0.85 + u * u * 0.95), d = R / 6.6 * 32, ang = p.ph * 3 + Math.sin(t * 0.6 + p.ph) * 0.6, beat = 1 + 0.07 * Math.sin(t * 5 + p.ph * 7);
+    ctx.save(); ctx.translate(p.x, p.y);
+    if (sw) { ctx.globalCompositeOperation = 'lighter'; a = Math.min(1, a * 1.15) * Math.min(1, p.age / 1.5); ctx.globalAlpha = a * 0.14; ctx.drawImage(sp.cv, -d * 1.9, -d * 1.9, d * 3.8, d * 3.8); }
+    ctx.globalAlpha = a; ctx.rotate(ang); ctx.scale(beat, 2 - beat);
+    ctx.drawImage(sp.cv, -d, -d, d * 2, d * 2);
+    ctx.restore();
   }
-  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
 
 const TN = 14, TPX = new Float64Array(TN + 1), TPY = new Float64Array(TN + 1), TSIN = new Float64Array(TN + 1);
@@ -6047,7 +6046,7 @@ function drawPolypTentacles(t) {
   for (const p of game.polyps) {
     if (p !== act && !polyVis(p)) continue;
     const cc = polypPos(p);
-    if (p.anemone) drawAnemoneAt(cc.x, cc.y, t, p.seed, 1);
+    if (p.anemone) drawAnemoneAt(cc.x, cc.y, t, p.seed, 1, bleachK(p) > 0.5);
     if (p === act && game.stage === 'polyp') {
       const T = game.tent;
       for (let k = 0; k < 4; k++) {
@@ -6064,7 +6063,7 @@ function drawPolypTentacles(t) {
       const S = CTENT[game.look.coral], e = growOf(p), ln = game.look.coral === 4 ? (wildSync().get(key(p.c, p.r)) || 0).lean || 0 : 0;   // wild: the crown leans away from the parent limb
       for (let k = 0; k < S.n; k++) {
         const a = -Math.PI / 2 + ln + (k - (S.n - 1) / 2) * S.sp + Math.sin(t * 0.8 + p.seed + k) * 0.2, l = (S.len + (k % 2) * 2 + 1.5 * Math.sin(t * 0.7 + p.seed * 2 + k)) * tentScale() * e;
-        tentacle(cc.x + Math.cos(a) * S.r, cc.y + Math.sin(a) * S.r - 1, cc.x + Math.cos(a) * l, cc.y + Math.sin(a) * l - 1, k, 1.4, S.w, has('F3') ? '#e8bf78' : '#f6a89c', t, 2.5);
+        tentacle(cc.x + Math.cos(a) * S.r, cc.y + Math.sin(a) * S.r - 1, cc.x + Math.cos(a) * l, cc.y + Math.sin(a) * l - 1, k, 1.4, S.w, p.bl ? '#c9ccd0' : p.inf ? '#a39e66' : has('F3') ? '#e8bf78' : '#f6a89c', t, 2.5);
       }
     } else if (game.look.on.organic) {
       for (let k = 0; k < 5; k++) {
@@ -6251,15 +6250,15 @@ function drawPolypStatus(p) {
   }
   ctx.restore();
 }
-function drawAnemoneAt(cx, cy, t, seed, alpha) {
+function drawAnemoneAt(cx, cy, t, seed, alpha, pale) {   // pale: bleached
   ctx.save(); ctx.globalAlpha = alpha;
   const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, 14);
-  g.addColorStop(0, '#efb4de'); g.addColorStop(0.55, '#b0529f'); g.addColorStop(1, 'rgba(110,40,110,0)');
+  g.addColorStop(0, pale ? '#e6ebf0' : '#efb4de'); g.addColorStop(0.55, pale ? '#b9c2cf' : '#b0529f'); g.addColorStop(1, pale ? 'rgba(150,160,180,0)' : 'rgba(110,40,110,0)');
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, 14, 0, 6.3); ctx.fill();
   const N = 13;
   for (let k = 0; k < N; k++) {   // a swaying crown of tentacles, wider and longer than a polyp's
     const u = k / (N - 1), sw = Math.sin(t * 1.3 + seed + k * 0.7), a = -Math.PI / 2 + (u - 0.5) * 2.6 + sw * 0.16, len = 21 + 5 * Math.sin(k * 2.3 + seed) + sw * 2;
-    tentacle(cx + Math.cos(a) * 5, cy + Math.sin(a) * 5 - 1, cx + Math.cos(a) * len + sw * 3, cy + Math.sin(a) * len, k, 2.6, 3.2, k % 2 ? '#c866b4' : '#e28dcd', t, 1.9);
+    tentacle(cx + Math.cos(a) * 5, cy + Math.sin(a) * 5 - 1, cx + Math.cos(a) * len + sw * 3, cy + Math.sin(a) * len, k, 2.6, 3.2, pale ? (k % 2 ? '#c3cbd6' : '#dbe1e8') : k % 2 ? '#c866b4' : '#e28dcd', t, 1.9);
   }
   ctx.fillStyle = '#5b1d57'; ctx.beginPath(); ctx.ellipse(cx, cy - 1, 4.6, 3.1, 0, 0, 6.3); ctx.fill();
   ctx.fillStyle = 'rgba(255,225,245,0.7)'; ctx.beginPath(); ctx.ellipse(cx - 1, cy - 2.2, 2, 0.9, 0, 0, 6.3); ctx.fill();
@@ -6679,7 +6678,7 @@ function render() {
   drawResidents(t); drawEventWorld(t); drawPlans(t); drawSpawn(t);
   if (!game.riding) drawLarva(t);
   if (on.layers) { drawSnow(t); drawForeground(t); worldTransform(ctx); }
-  drawNight(t); worldTransform(ctx);
+  drawNight(t); drawEventLight(t); worldTransform(ctx);
   if (game.stormPw > 0.01) { drawStormSky(t); worldTransform(ctx); }
   if (post) {   // hints, ghost cell and effects sit on their own canvas so the shaders never dim them
     uctx.setTransform(1, 0, 0, 1, 0, 0); uctx.clearRect(0, 0, uiCv.width, uiCv.height);
@@ -7703,6 +7702,12 @@ const OV_MSG = { off: 'Overlay off', structure: 'Structure view: green holds, re
 function toggleStructure() { const m = OVS[(OVS.indexOf(ovMode()) + 1) % OVS.length]; setOv(m); toast(OV_MSG[m], true); }
 const strCol = s => s >= 7 ? '120,235,150' : s >= 4 ? '255,220,90' : '255,100,85';
 const lerpRgb = (a, b, u) => a.map((x, i) => Math.round(lerp(x, b[i], clamp(u, 0, 1))));
+// the overlays mark each polyp with a small pip so the coral stays visible; the structure view adds a thin ring where it is weak
+function ovPip(q, c, z, r) {
+  r = Math.max(r, r * z * 0.75);
+  ctx.fillStyle = 'rgba(4,16,30,0.75)'; ctx.beginPath(); ctx.arc(q.x, q.y, r + 1.4 * Math.max(1, z * 0.75), 0, 6.3); ctx.fill();
+  ctx.fillStyle = `rgb(${c})`; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, 6.3); ctx.fill();
+}
 function drawFieldOverlay(t) {   // light / flow view: each polyp tinted by its value
   const m = devs.ov2; if (!m || !game.polyps.length) return;
   const z = 1 / game.cam.zoom, w = screenToWorld(game.mouse.sx, game.mouse.sy);
@@ -7711,8 +7716,7 @@ function drawFieldOverlay(t) {   // light / flow view: each polyp tinted by its 
   for (const p of game.polyps) {
     const q = drawPos(p), v = m === 'light' ? lightOf(p) : flowOf(p);
     const c = (m === 'light' ? lerpRgb([90, 70, 200], [255, 235, 110], (v - 0.15) / 0.75) : lerpRgb([255, 110, 80], [90, 225, 255], (v - CONFIG.flowFloor) / (1 - CONFIG.flowFloor))).join(',');
-    ctx.fillStyle = `rgba(${c},0.34)`; ctx.strokeStyle = `rgba(${c},0.9)`;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 15, 0, 6.3); ctx.fill(); ctx.stroke();
+    ovPip(q, c, z, 4.2);
     const d = (q.x - w.x) ** 2 + (q.y - w.y) ** 2; if (d < hd && !game.mouse.ui) { hd = d; hov = [q, v, c]; }
   }
   if (hov) {
@@ -7738,45 +7742,94 @@ function updateStreaks(dt) {
     S.push({ x, y, t: 0, life: 2 + Math.random() * 3 });
   }
 }
+let WISP = null;
+function wispSprite() {   // one soft bent ribbon of light, thick in the middle and gone at both ends, in the colour of the light on the rock
+  if (WISP) return WISP;
+  const cv = WISP = mkCanvas(192, 40), g = cv.getContext('2d');
+  for (let x = 0; x < 192; x++) {
+    const u = x / 191, e = Math.sin(u * Math.PI), h = 1.5 + 9 * e * (0.7 + 0.3 * Math.sin(u * 7)), y = 20 + 6 * Math.sin(u * 5.2 + 0.4), a = 0.75 * e * e * (0.75 + 0.25 * Math.sin(u * 11));
+    const gr = g.createLinearGradient(0, y - h, 0, y + h); gr.addColorStop(0, 'rgba(205,240,240,0)'); gr.addColorStop(0.45, `rgba(222,246,240,${a})`); gr.addColorStop(1, 'rgba(205,240,240,0)');
+    g.fillStyle = gr; g.fillRect(x, y - h, 1.2, h * 2);
+  }
+  return cv;
+}
 function drawFlow(t) {
   const S = game.streaks; if (!S || !S.length || game.goals.stage < 2) return;
-  const strong = devs.ov2 === 'flow', d = CONFIG.flowDir >= 0 ? 1 : -1;
-  ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = strong ? 2.4 : 1.8;
+  const strong = devs.ov2 === 'flow', d = CONFIG.flowDir >= 0 ? 1 : -1, sp = wispSprite();
+  ctx.save();
   for (const q of S) {
-    const f = flowCell(Math.floor(q.x / CELL), Math.floor(q.y / CELL)), u = Math.sin(clamp(q.t / q.life, 0, 1) * Math.PI), len = (10 + 50 * f * f) * d;
-    ctx.strokeStyle = `rgba(190,235,255,${(strong ? 0.8 : 0.34) * f * u})`;
-    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - len, q.y); ctx.stroke();
+    const f = flowCell(Math.floor(q.x / CELL), Math.floor(q.y / CELL)), u = Math.sin(clamp(q.t / q.life, 0, 1) * Math.PI), len = 26 + 105 * f * f, h = 7 + 9 * f;
+    ctx.globalAlpha = (strong ? 0.95 : 0.3) * f * u;
+    ctx.save(); ctx.translate(q.x, q.y + Math.sin(t * 0.7 + q.life * 9) * 3); ctx.scale(-d, q.life * 7 % 2 < 1 ? 1 : -1); ctx.drawImage(sp, 0, -h / 2, len, h); ctx.restore();
   }
   ctx.restore();
 }
-// night: a deep-blue wash, and glowing plankton and polyps (bioluminescence, exaggerated)
+// night: a painted moonlit blue, pale moonbeams from the surface, and a quiet glow in each coral's own colour
 let GLOWS = null;
 function glowSprite(rgb) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(0.25, `rgba(${rgb},0.45)`); gr.addColorStop(1, `rgba(${rgb},0)`);
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return cv;
 }
+const NIGHT_GLOW = { branch: '120,205,170', plate: '110,190,205', brain: '165,200,120', fan: '175,140,220', anemone: '225,130,185' };
+function glows() { if (!GLOWS) { GLOWS = { pl: glowSprite('165,215,190') }; for (const k in NIGHT_GLOW) GLOWS[k] = glowSprite(NIGHT_GLOW[k]); } return GLOWS; }
 function drawNight(t) {
   const n = 1 - daylight(); if (n < 0.01) return;
-  const v = game.view, C = CONFIG;
-  if (!GLOWS) GLOWS = { pl: glowSprite('130,255,215'), po: glowSprite('120,215,255') };
-  ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
-  ctx.fillStyle = `rgba(2,10,42,${C.nightDark * n})`; ctx.fillRect(0, 0, v.w, v.h);
+  const v = game.view, C = CONFIG, c = game.cam, hw = v.w / c.zoom / 2 + 4, hh = v.h / c.zoom / 2 + 4;
+  glows();
   worldTransform(ctx);
-  const a = screenToWorld(0, 0), b = screenToWorld(v.w, v.h), spawnDim = game.sp.eggs.length > 12 ? 0.25 : 1;   // the pink egg cloud must read over the blue plankton glow
+  const w = ctx.createLinearGradient(0, 0, 0, H), D = C.nightDark * n;   // moonlit slate blue near the surface, deep indigo at the floor
+  w.addColorStop(0, `rgba(22,44,92,${D * 0.86})`); w.addColorStop(0.45, `rgba(12,26,68,${D})`); w.addColorStop(1, `rgba(8,12,42,${Math.min(0.92, D * 1.12)})`);
+  ctx.fillStyle = w; ctx.fillRect(c.x - hw, c.y - hh, hw * 2, hh * 2);
+  const a = screenToWorld(0, 0), b = screenToWorld(v.w, v.h), spawnDim = game.sp.eggs.length > 12 ? 0.25 : 1;   // the pink egg cloud must read over the plankton glow
   ctx.globalCompositeOperation = 'lighter';
+  if (a.y < 1000) {   // moonbeams: few, wide and slow
+    const mg = ctx.createLinearGradient(0, 0, 0, 1000); mg.addColorStop(0, `rgba(150,185,225,${0.2 * n})`); mg.addColorStop(1, 'rgba(120,150,210,0)'); ctx.fillStyle = mg;
+    for (let i = Math.floor(a.x / 420) - 1; i <= Math.ceil((b.x + 400) / 420); i++) {
+      const x0 = i * 420 + hash2(i, 4, 51) * 180 + Math.sin(t * 0.08 + i) * 30, wd = 60 + 90 * hash2(i, 6, 52);
+      for (const k of [1, 0.55]) { ctx.globalAlpha = (0.3 + 0.2 * Math.sin(t * 0.17 + i * 2)) * (k < 1 ? 0.8 : 1); ctx.beginPath(); ctx.moveTo(x0 - wd * k / 2, 0); ctx.lineTo(x0 + wd * k / 2, 0); ctx.lineTo(x0 + wd * k - 260, 1000); ctx.lineTo(x0 - wd * k - 260, 1000); ctx.closePath(); ctx.fill(); }
+    }
+  }
   for (const p of game.plankton) {
     if (p.x < a.x - 30 || p.x > b.x + 30 || p.y < a.y - 30 || p.y > b.y + 30) continue;
-    ctx.globalAlpha = n * C.nightGlow * (0.55 + 0.35 * Math.sin(t * 2.2 + p.ph)) * (p.leave ?? 1) * spawnDim;
-    const gs = p.sw ? 30 : 17; if (p.sw) ctx.globalAlpha = Math.min(1, ctx.globalAlpha * 1.6);
+    ctx.globalAlpha = n * C.nightGlow * (0.34 + 0.2 * Math.sin(t * 2.2 + p.ph)) * (p.leave ?? 1) * spawnDim;
+    const gs = p.sw ? 26 : 9 + (p.ph * 131) % 1 * 6; if (p.sw) ctx.globalAlpha = Math.min(1, ctx.globalAlpha * 1.8);
     ctx.drawImage(GLOWS.pl, p.x - gs, p.y - gs, gs * 2, gs * 2);
   }
   for (const p of game.polyps) {
-    const q = drawPos(p);
-    ctx.globalAlpha = n * C.nightGlow * (0.55 + 0.15 * Math.sin(t * 1.4 + p.seed)) * (game.sp.plan && game.sp.plan.length ? 0.35 : 1);
-    ctx.drawImage(GLOWS.po, q.x - 36, q.y - 36, 72, 72);
+    if (!polyVis(p)) continue;
+    const q = drawPos(p), gs = 21 + 5 * Math.sin(p.seed * 3);
+    ctx.globalAlpha = n * C.nightGlow * (0.36 + 0.08 * Math.sin(t * 1.1 + p.seed)) * (game.sp.plan && game.sp.plan.length ? 0.5 : 1);
+    ctx.drawImage(GLOWS[typeOf(p)] || GLOWS.branch, q.x - gs, q.y - gs, gs * 2, gs * 2);
   }
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+// each event has its own colour and its own marks: a heat wave is amber light and bone-white coral, disease a murky olive rot behind a pale band,
+// worms red plumes and falling rust dust, an outbreak front violet silt along the floor
+const EVL = { heat: 0, front: 0, spr: {} };
+const hazeSprite = rgb => EVL.spr[rgb] || (EVL.spr[rgb] = (() => { const cv = mkCanvas(96, 96), g = cv.getContext('2d'); for (const [x, y, r] of [[48, 48, 46], [36, 54, 32], [60, 42, 32]]) { const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${rgb},0.4)`); gr.addColorStop(0.5, `rgba(${rgb},0.17)`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); } return cv; })());
+function haze(rgb, x, y, r, a) { ctx.globalAlpha = a; ctx.drawImage(hazeSprite(rgb), x - r, y - r, r * 2, r * 2); ctx.globalAlpha = 1; }
+function drawEventLight(t) {
+  const ease = (k, on) => { EVL[k] += ((on ? 1 : 0) - EVL[k]) * 0.04; if (EVL[k] < 0.005) EVL[k] = 0; return EVL[k]; };
+  const heat = ease('heat', game.thr.heat.on), front = ease('front', frontOn() && !game.hz.fr.over);
+  if (!heat && !front) return;
+  const v = game.view; ctx.save(); ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+  if (heat) {   // hot amber light sinking from the surface, in slow wavering sheets
+    const g = ctx.createLinearGradient(0, 0, 0, v.h); g.addColorStop(0, `rgba(255,142,74,${0.5 * heat})`); g.addColorStop(0.5, `rgba(240,112,72,${0.27 * heat})`); g.addColorStop(1, `rgba(180,70,70,${0.12 * heat})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, v.w, v.h);
+    for (let i = 0; i < 4; i++) {
+      const y0 = v.h * (0.12 + i * 0.17), am = 10 + i * 3; ctx.fillStyle = `rgba(255,214,140,${(0.07 - i * 0.012) * heat})`; ctx.beginPath();
+      for (let x = 0; x <= v.w + 40; x += 40) ctx.lineTo(x, y0 + Math.sin(x * 0.006 + t * 0.5 + i * 2) * am + Math.sin(x * 0.017 - t * 0.8) * 5);
+      for (let x = v.w + 40; x >= 0; x -= 40) ctx.lineTo(x, y0 + 26 + Math.sin(x * 0.005 + t * 0.4 + i * 2.6) * am * 1.6);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  if (front) {   // violet silt closing in from both sides and along the floor
+    for (const s of [0, 1]) { const g = ctx.createLinearGradient(s ? v.w : 0, 0, s ? v.w * 0.72 : v.w * 0.28, 0); g.addColorStop(0, `rgba(108,34,96,${(0.4 + 0.06 * Math.sin(t * 1.3)) * front})`); g.addColorStop(1, 'rgba(108,34,96,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, v.w, v.h); }
+    const g = ctx.createLinearGradient(0, v.h, 0, v.h * 0.62); g.addColorStop(0, `rgba(96,30,84,${0.34 * front})`); g.addColorStop(1, 'rgba(96,30,84,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, v.w, v.h);
+  }
+  ctx.restore();
+  if (heat) { worldTransform(ctx); for (const p of game.polyps) if (p.bl && polyVis(p)) tintLimb(p, '222,230,240', 0.6 * heat * bleachK(p) * (0.35 + 0.65 * daylight())); }   // the bleached limbs stay cold white in the amber light
 }
 function drawStructure(t) {
   if (!structureShown() || !game.polyps.length) return;
@@ -7793,9 +7846,9 @@ function drawStructure(t) {
   }
   for (const p of game.polyps) {
     const q = drawPos(p), s = M.str.get(key(p.c, p.r)) || 0, c = strCol(s);
-    ctx.fillStyle = `rgba(${c},0.26)`; ctx.strokeStyle = `rgba(${c},0.85)`;
-    ctx.beginPath(); ctx.arc(q.x, q.y, 15, 0, 6.3); ctx.fill(); ctx.stroke();
-    if (p.worm) { ctx.fillStyle = 'rgba(30,12,8,0.9)'; for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(q.x + 6 * Math.cos(p.seed * 5 + i * 2.1), q.y + 6 * Math.sin(p.seed * 5 + i * 2.1), 2, 0, 6.3); ctx.fill(); } }   // boring worms
+    ovPip(q, c, z, s >= 7 ? 2.6 : s >= 4 ? 3.2 : 3.8);   // strong: a small green pip; middling: a broken yellow ring; weak: a full red ring
+    if (s < 7) { ctx.strokeStyle = `rgba(${c},0.95)`; ctx.lineWidth = 1.5 * Math.max(1, z * 0.8); if (s >= 4) ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(q.x, q.y, s >= 4 ? 9 : 11, 0, 6.3); ctx.stroke(); ctx.setLineDash([]); }
+    if (p.worm) { ctx.strokeStyle = 'rgba(228,103,90,0.95)'; ctx.lineWidth = 1.5 * Math.max(1, z * 0.8); ctx.beginPath(); for (let i = 0; i < 3; i++) { const b = p.seed * 5 + i * 2.1; ctx.moveTo(q.x + 12 * Math.cos(b), q.y + 12 * Math.sin(b)); ctx.lineTo(q.x + 17 * Math.cos(b), q.y + 17 * Math.sin(b)); } ctx.stroke(); }   // boring worms: three red ticks
     const d = (q.x - w.x) ** 2 + (q.y - w.y) ** 2; if (d < hd && !game.mouse.ui) { hd = d; hov = [p, q, s]; }
   }
   if (hov) {
@@ -8409,17 +8462,11 @@ function drawStormSky(t) {
   const cyc = game.storm && game.storm.cyc ? 1 : 0, wv = game.fin.wave || 0;
   ctx.fillStyle = `rgba(3,12,28,${Math.min(0.85, CONFIG.stormDark * pw * (1 + 0.5 * cyc))})`; ctx.fillRect(0, 0, v.w, v.h);
   if (cyc) { ctx.fillStyle = `rgba(70,10,26,${0.16 * pw})`; ctx.fillRect(0, 0, v.w, v.h); if (wv > 0) { ctx.fillStyle = `rgba(225,240,255,${0.2 * wv * wv})`; ctx.fillRect(0, 0, v.w, v.h); } }
-  ctx.lineCap = 'round';
-  const NB = 4, n = 70 + 70 * cyc;   // streaks drawn in 4 batches by thickness (one stroke each) rather than one stroke per streak
-  for (let bk = 0; bk < NB; bk++) {
-    const hm = (bk + 0.5) / NB; ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const h3 = hash2(i, 3, 93); if (Math.min(NB - 1, Math.floor(h3 * NB)) !== bk) continue;
-      const h1 = hash2(i, 1, 91), h2 = hash2(i, 2, 92), sp = 500 + 900 * h3, len = 30 + 110 * h1;
-      const x = ((h1 * v.w * 1.7 + dir * t * sp) % (v.w + 300) + (v.w + 300)) % (v.w + 300) - 150, y = h2 * v.h + Math.sin(t * 2 + i) * 8;
-      ctx.moveTo(x, y); ctx.lineTo(x - dir * len, y + len * 0.12);
-    }
-    ctx.strokeStyle = `rgba(200,225,235,${0.2 * pw * (0.4 + hm)})`; ctx.lineWidth = 1 + 1.6 * hm; ctx.stroke();
+  const n = 70 + 70 * cyc, sp = wispSprite();   // driven water: the same wisps as the calm current, long and fast
+  for (let i = 0; i < n; i++) {
+    const h1 = hash2(i, 1, 91), h2 = hash2(i, 2, 92), h3 = hash2(i, 3, 93), len = 90 + 230 * h1, h = 8 + 12 * h3;
+    const x = ((h1 * v.w * 1.7 + dir * t * (500 + 900 * h3)) % (v.w + 500) + (v.w + 500)) % (v.w + 500) - 250, y = h2 * v.h + Math.sin(t * 2 + i) * 8;
+    ctx.save(); ctx.globalAlpha = Math.min(1, 0.42 * pw * (0.4 + h3)); ctx.translate(x, y); ctx.scale(-dir, i % 2 ? 1 : -1); ctx.rotate(i % 2 ? 0.12 : -0.12); ctx.drawImage(sp, 0, -h / 2, len, h); ctx.restore();
   }
 }
 
@@ -8699,13 +8746,15 @@ function drawDisease(t) {
   for (const p of game.polyps) {   // the white band creeps across the polyp, front first
     if (!p.inf) continue;
     const cc = polypPos(p), u = clamp(p.inf.t / CONFIG.threat.dis.die, 0, 1), a = p.seed * 2.1;
-    // a soft, thin pale band: a faint wash behind a narrow bright front that moves across the head, and a pale ring that closes around it
-    const f = clamp(0.1 + 0.9 * u, 0, 1), wob = Math.sin(t * 3 + p.seed) * 0.02;
+    // dead olive tissue behind, one bright pale band in front that crosses the head, and flakes coming loose in a murky haze
+    const f = clamp(0.12 + 0.88 * u, 0, 1), wob = Math.sin(t * 3 + p.seed) * 0.02, q = clamp(f + wob, 0.12, 0.9);
+    tintLimb(p, '84,88,44', 0.35 + 0.65 * u);
+    haze('108,116,44', cc.x, cc.y, 34 + 3 * Math.sin(t + p.seed), 0.95);
+    for (let i = 0; i < 3; i++) { const k = (t * 0.16 + hash2(p.c, p.r, i + 60)) % 1; ctx.fillStyle = `rgba(196,196,130,${0.65 * Math.sin(k * Math.PI)})`; ctx.beginPath(); ctx.ellipse(cc.x + (hash2(p.c, p.r, i + 70) - 0.5) * 20 + k * 10, cc.y - 4 - k * 22, 2, 1.1, k * 5 + i, 0, 6.3); ctx.fill(); }
     ctx.save(); ctx.translate(cc.x, cc.y); ctx.rotate(a);
-    const g = ctx.createLinearGradient(-10, 0, 10, 0), q = clamp(f + wob, 0.02, 0.98);
-    g.addColorStop(0, 'rgba(244,240,230,0.2)'); g.addColorStop(Math.max(0.001, q - 0.1), 'rgba(244,240,230,0.38)'); g.addColorStop(q, 'rgba(250,247,240,0.72)'); g.addColorStop(Math.min(1, q + 0.09), 'rgba(250,247,240,0)'); g.addColorStop(1, 'rgba(250,247,240,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 10, 0, 6.3); ctx.fill();
-    ctx.strokeStyle = `rgba(250,247,240,${0.4 + 0.35 * u})`; ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(0, 0, 11, Math.PI - 3.14 * (0.2 + 0.8 * u), Math.PI + 3.14 * (0.2 + 0.8 * u)); ctx.stroke();
+    const g = ctx.createLinearGradient(-8.5, 0, 8.5, 0);
+    g.addColorStop(0, 'rgba(62,66,34,0.92)'); g.addColorStop(Math.max(0.01, q - 0.17), 'rgba(92,96,48,0.85)'); g.addColorStop(q, 'rgba(240,236,210,0.95)'); g.addColorStop(Math.min(1, q + 0.17), 'rgba(240,236,210,0)'); g.addColorStop(1, 'rgba(250,247,226,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 8.5, 0, 6.3); ctx.fill();
     ctx.restore();
     if (p.inf.cure > 0) { ctx.strokeStyle = `rgba(150,255,190,${0.5 + 0.4 * Math.sin(t * 8)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cc.x, cc.y, 15, 0, 6.3); ctx.stroke(); }
   }
@@ -8853,6 +8902,7 @@ function drawStarOne(s, t) {
   const hurt = s.hurt > 0, N = 9, R = 17 + (s.mode === 'eat' ? 1.5 * Math.sin(t * 6 + s.seed) : 0);
   ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.rot); ctx.globalAlpha = Math.max(0, s.alpha);
   if (has('D4')) { ctx.save(); ctx.rotate(-s.rot); ctx.strokeStyle = `rgba(255,120,120,${0.45 + 0.3 * Math.sin(t * 4 + s.seed)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, R + 6, 0, 6.3); ctx.stroke(); ctx.restore(); }   // crown watch: they show through rock
+  haze('128,52,112', 0, 0, 48, Math.max(0, s.alpha) * (s.front ? 1 : 0.6)); ctx.globalAlpha = Math.max(0, s.alpha);   // violet silt stirred up round it
   ctx.fillStyle = 'rgba(2,10,20,0.28)'; ctx.beginPath(); ctx.ellipse(1, 3, R * 0.9, R * 0.7, 0, 0, 6.3); ctx.fill();
   for (let i = 0; i < N; i++) {   // arms: fat at the root, tapering to a point
     const a = i / N * 6.283 + Math.sin(t * 0.8 + i * 1.7 + s.seed) * 0.06, len = R * (0.92 + 0.14 * Math.sin(i * 2.3 + s.seed)), w = 5.4;
@@ -8878,14 +8928,51 @@ function updateThreats(dt) {
   updateHeat(dt); updateWeed(dt); updateDisease(dt); updateStar(dt); updateSweepers(dt);
   updateHazards(dt);
 }
-function drawThreatPolyps(t) {   // bleached coral (white), seen over the tissue
+// the painted limb round a polyp, washed in one colour: cut out of the cached coral layer, so it keeps the coral's own shape. Kept until the layer is rebuilt
+const TINT = { layer: null, map: new Map(), R: 23 };
+function tintLimb(p, rgb, a) {
+  const l = game.look.coral ? game.look.csPoly : game.look.on.organic ? game.look.polyLayer : null, cc = polypPos(p), R = TINT.R; if (!l || !l.cv || a <= 0.01) return;
+  if (TINT.layer !== l) { TINT.layer = l; TINT.map.clear(); }
+  const k = p.c + ',' + p.r + rgb; let cv = TINT.map.get(k);
+  if (!cv) {
+    const s = l.cv.width / l.w, n = Math.max(2, Math.ceil(R * 2 * s)); cv = mkCanvas(n, n); const g = cv.getContext('2d');
+    g.drawImage(l.cv, (l.x0 - cc.x + R) * s, (l.y0 - cc.y + R) * s);
+    g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(${rgb},0.93)`; g.fillRect(0, 0, n, n);
+    g.globalCompositeOperation = 'destination-in'; const m = g.createRadialGradient(n / 2, n / 2, n * 0.3, n / 2, n / 2, n / 2); m.addColorStop(0, '#000'); m.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = m; g.fillRect(0, 0, n, n);
+    TINT.map.set(k, cv);
+  }
+  ctx.globalAlpha = Math.min(1, a); ctx.drawImage(cv, cc.x - R, cc.y - R, R * 2, R * 2); ctx.globalAlpha = 1;
+}
+function drawWorms(p, t) {   // boring worms: a rust-brown riddled limb, dark bore holes with red feathery plumes, and rust dust sifting down
+  const cc = polypPos(p);
+  tintLimb(p, '122,70,54', 0.75);
+  ctx.save(); ctx.translate(cc.x, cc.y);
+  const a = p.seed * 5;
+  for (let i = 0; i < 4; i++) {   // the dust
+    const u = (t * 0.32 + hash2(p.c, p.r, i + 40)) % 1; ctx.fillStyle = `rgba(206,128,84,${0.75 * Math.sin(u * Math.PI)})`;
+    ctx.beginPath(); ctx.arc((hash2(p.c, p.r, i + 50) - 0.5) * 14 + Math.sin(t + i * 2) * 2, 5 + u * 30, 1.5 - u * 0.6, 0, 6.3); ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const b = a + i * 2.1, hx = 7 * Math.cos(b), hy = 7 * Math.sin(b), out = 0.75 + 0.25 * Math.sin(t * 1.3 + i * 2 + p.seed), L = 13 * out, wv = Math.sin(t * 2 + i + p.seed) * 0.2;
+    ctx.fillStyle = 'rgba(46,16,14,0.92)'; ctx.beginPath(); ctx.ellipse(hx, hy, 3.4, 2.8, b, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = '#a3262a'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(hx + Math.cos(b + wv) * L, hy + Math.sin(b + wv) * L); ctx.stroke();
+    ctx.strokeStyle = '#d8463f'; ctx.lineWidth = 1.3; ctx.beginPath();
+    for (let k = 0; k < 3; k++) { const m = L * (0.5 + k * 0.25), x = hx + Math.cos(b + wv) * m, y = hy + Math.sin(b + wv) * m; for (const sd of [-1, 1]) { ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(b + wv + sd * 0.8) * 5.6 * out, y + Math.sin(b + wv + sd * 0.8) * 5.6 * out); } }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawThreatPolyps(t) {   // bleached coral: the limb itself turns bone white, only the cup's shadow left on it
   for (const p of game.polyps) {
+    if (!polyVis(p)) continue;
+    if (p.worm) drawWorms(p, t);
     if (!p.bl) continue;
-    const cc = polypPos(p), k = clamp(p.bl.t / CONFIG.threat.heat.whiten, 0, 1);
+    const cc = polypPos(p), k = bleachK(p);
+    tintLimb(p, '222,230,240', k);
     ctx.save(); ctx.translate(cc.x, cc.y);
-    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 15);
-    g.addColorStop(0, `rgba(250,248,240,${0.95 * k})`); g.addColorStop(0.65, `rgba(244,240,230,${0.82 * k})`); g.addColorStop(1, 'rgba(240,236,226,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 15, 0, 6.3); ctx.fill();
+    ctx.fillStyle = `rgba(214,216,218,${0.95 * k})`; ctx.beginPath(); ctx.arc(0, 0, 6, 0, 6.3); ctx.fill();
+    ctx.strokeStyle = `rgba(140,148,164,${0.7 * k})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0.4, 3.2, 0, 6.3); ctx.stroke();
     ctx.restore();
   }
 }
@@ -9321,7 +9408,7 @@ function letGoRide() { const R = game.riding; if (!R || !R.lv) return false; R.l
 const EGGCOL = [[255, 170, 205], [255, 240, 248], [255, 200, 215]];
 function drawSpawn(t) {
   const S = game.sp; if (!S.eggs.length && !S.larvae.length) return;
-  if (!GLOWS) GLOWS = { pl: glowSprite('130,255,215'), po: glowSprite('120,215,255') };
+  glows();
   if (!GLOWS.egg) GLOWS.egg = [glowSprite('255,150,195'), glowSprite('255,240,248'), glowSprite('255,185,205')];
   const a = screenToWorld(0, 0), b = screenToWorld(game.view.w, game.view.h);
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
