@@ -4317,17 +4317,20 @@ function spawnParts(kind, x, y, n) {
   while (game.parts.length > CONFIG.maxParts) game.parts.shift();
 }
 // game toasts wait in a queue while the tree screen is open; feedback for clicks inside the tree shows at once (low on the screen)
-const toastQueue = [];
+const toastQueue = [], toastWait = [];   // toastWait: messages pushed off the screen before they could be read; each comes back when there is room
 function toast(msg, now) {
   if (PHONE) return;   // the phone screen has no messages
   if (game.tree.open && !now) { toastQueue.push(msg); if (toastQueue.length > 6) toastQueue.shift(); return; }
   const box = document.getElementById('toasts');
   for (const o of box.children) if (o.textContent === msg && !o.classList.contains('out')) return;   // the same words are already on screen
-  const el = document.createElement('div'); el.className = 'toast' + (now ? ' now' : ''); el.textContent = msg;
+  const el = document.createElement('div'); el.className = 'toast' + (now ? ' now' : ''); el.textContent = msg; el.t0 = performance.now();
   box.appendChild(el);
-  while (box.children.length > 3) box.removeChild(box.firstChild);   // at most three on screen: the oldest drop
+  while (box.children.length > 3) {   // at most three on screen: the oldest makes way
+    const o = box.firstChild; box.removeChild(o);
+    if (el.t0 - o.t0 < 1500 && !o.classList.contains('now')) { toastWait.push(o.textContent); if (toastWait.length > 3) toastWait.shift(); }
+  }
   setTimeout(() => el.classList.add('out'), 2300);
-  setTimeout(() => el.remove(), 2900);
+  setTimeout(() => { el.remove(); if (toastWait.length && box.children.length < 3) toast(toastWait.shift()); }, 2900);
 }
 function flushToasts() { const q = toastQueue.splice(0); q.forEach((m, i) => setTimeout(() => { if (!game.tree.open) toast(m); else toastQueue.push(m); }, i * 350)); }
 
