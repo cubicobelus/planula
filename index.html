@@ -1881,8 +1881,7 @@ function generateWorld() {
     for (let r = game.floorRow[c]; r < rows; r++) game.grid[r * cols + c] = 1;
   }
   // render rock once
-  const cv = document.createElement('canvas');
-  cv.width = cols * CELL; cv.height = rows * CELL;
+  const cv = mkCanvas(cols * CELL, rows * CELL);
   const g = cv.getContext('2d');
   const hr = rng(99);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -4538,7 +4537,14 @@ function updateCamera(dt, snap) {
 let canvas = document.getElementById('c'), ctx = null, uctx = null, post = null;
 const sceneCv = document.createElement('canvas'), uiCv = document.createElement('canvas');
 uiCv.id = 'ui';
-const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+// a GPU reset wipes any canvas that lives on the GPU. Pictures painted once and kept use mkCanvas: willReadFrequently holds them in main memory.
+// Layers that are rebuilt during play use gpuCanvas, which paints faster, and forgetLayers has them painted again after a reset
+const gpuCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const mkCanvas = (w, h) => { const c = gpuCanvas(w, h); c.getContext('2d', { willReadFrequently: true }); return c; };
+function forgetLayers() {
+  const L = game.look; L.csSig = L.sigM = L.cellSigP = L.cellSigS = null;
+  for (const f of game.frags) f.layers = null;
+}
 
 const POST_VS = `
 attribute vec2 aPos; uniform float uFlip; varying vec2 v_uv;
@@ -4719,15 +4725,36 @@ function sizeTargets(P, w, h) {
   });
   g.bindFramebuffer(g.FRAMEBUFFER, null);
 }
+// The browser can drop the WebGL context at any time (GPU reset, memory pressure). Until it comes back, and for good if
+// the shaders will not build again, the page shows the plain 2D scene canvas in place of the WebGL one.
+function watchContext(glCv) {
+  glCv.addEventListener('webglcontextlost', e => {
+    e.preventDefault();   // without this the browser never restores it
+    post.off = true;
+    if (canvas !== glCv) return;
+    glCv.replaceWith(sceneCv); glCv.removeAttribute('id'); sceneCv.id = 'c'; canvas = sceneCv;
+  });
+  glCv.addEventListener('webglcontextrestored', () => {
+    canvas = glCv;
+    const P = initPost();   // nothing on the old context survives, so everything is built again
+    if (!P) { canvas = sceneCv; return; }
+    post = P;
+    glCv.width = sceneCv.width; glCv.height = sceneCv.height; sizeTargets(P, glCv.width, glCv.height);
+    present();   // drawn before it goes back in the page, so there is no blank frame
+    sceneCv.replaceWith(glCv); sceneCv.removeAttribute('id'); glCv.id = 'c';
+  });
+}
 post = PHONE ? null : initPost();   // a phone draws its background scene with the plain 2D canvas: cheap, and no WebGL to lose
 if (post) {
   ctx = sceneCv.getContext('2d', { alpha: false });
   uctx = uiCv.getContext('2d');
   canvas.after(uiCv);   // directly after the game canvas so the HUD stays above it
+  watchContext(canvas);
 } else {
   ctx = canvas.getContext('2d');
   uctx = ctx;
 }
+ctx.canvas.addEventListener('contextrestored', forgetLayers);   // the 2D side of a GPU reset
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, PHONE ? 1 : 2);   // a phone's background scene is drawn at 1 x, to stay cheap
   game.view.w = window.innerWidth; game.view.h = window.innerHeight; game.view.dpr = dpr;
@@ -4738,7 +4765,7 @@ function resize() {
 // draws the finished 2D frame through the shaders
 function present() {
   const P = post, g = P.g;
-  if (g.isContextLost()) return;
+  if (P.off || g.isContextLost()) return;   // off: the plain scene canvas is on the page instead
   const L = game.look.on, K = CONFIG.look, c = game.cam, v = game.view, w = canvas.width, h = canvas.height;
   const pp = playerPos();
   g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, P.tScene);
@@ -5299,7 +5326,7 @@ function styleLayer(M, st, kind) {
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   for (const u of layer) { x0 = Math.min(x0, u.x); x1 = Math.max(x1, u.x); y0 = Math.min(y0, u.y); y1 = Math.max(y1, u.y); }
   x0 -= 3 * CELL; y0 -= 3 * CELL; x1 += 3 * CELL; y1 += 3 * CELL;
-  const s = Math.min(2, 3000 / Math.max(x1 - x0, y1 - y0)), cv = mkCanvas(Math.ceil((x1 - x0) * s), Math.ceil((y1 - y0) * s)), g = cv.getContext('2d');
+  const s = Math.min(2, 3000 / Math.max(x1 - x0, y1 - y0)), cv = gpuCanvas(Math.ceil((x1 - x0) * s), Math.ceil((y1 - y0) * s)), g = cv.getContext('2d');
   g.setTransform(s, 0, 0, s, -x0 * s, -y0 * s);
   (st === 1 ? paintLiving : st === 2 ? paintBranch : st === 4 ? paintWild : paintMound)(g, M, layer, pal, kind);
   return { cv, x0, y0, w: cv.width / s, h: cv.height / s };
@@ -5585,7 +5612,7 @@ function maskFromRock(cv) {
 }
 function refreshMask() {
   const base = game.look.on.organic ? game.maskRock.org : game.maskRock.orig;
-  if (!game.maskCv) game.maskCv = mkCanvas(base.width, base.height);
+  if (!game.maskCv) game.maskCv = gpuCanvas(base.width, base.height);
   const g = game.maskCv.getContext('2d');
   g.globalCompositeOperation = 'source-over'; g.drawImage(base, 0, 0);
   g.globalCompositeOperation = 'lighter';
@@ -5619,7 +5646,7 @@ function buildBlobLayer(cells, pal) {
   const x0 = (c0 - 2) * CELL, y0 = (r0 - 2) * CELL, bw = (c1 - c0 + 5) * CELL, bh = (r1 - r0 + 5) * CELL;
   const s = Math.min(K.coralScale, 3000 / Math.max(bw, bh)), w = Math.ceil(bw * s), h = Math.ceil(bh * s);
   const set = new Set(cells.map(q => key(q.c, q.r)));
-  const src = mkCanvas(w, h), g = src.getContext('2d');
+  const src = gpuCanvas(w, h), g = src.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#fff'; g.strokeStyle = '#fff'; g.lineCap = 'round'; g.lineWidth = pal.bridge * s;
   const px = q => ((q.c + 0.5) * CELL - x0) * s, py = q => ((q.r + 0.5) * CELL - y0) * s;
@@ -5659,7 +5686,7 @@ function buildBlobLayer(cells, pal) {
       o[j + 3] = cov * 255;
     }
   }
-  const cv = mkCanvas(w, h), cg = cv.getContext('2d');
+  const cv = gpuCanvas(w, h), cg = cv.getContext('2d');
   cg.putImageData(out, 0, 0);
   cg.scale(s, s); cg.translate(-x0, -y0);
   cg.lineCap = 'round'; cg.lineJoin = 'round';
@@ -7767,7 +7794,7 @@ function drawFlow(t) {
 // night: a painted moonlit blue, pale moonbeams from the surface, and a quiet glow in each coral's own colour
 let GLOWS = null;
 function glowSprite(rgb) {
-  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  const cv = mkCanvas(64, 64), g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(0.25, `rgba(${rgb},0.45)`); gr.addColorStop(1, `rgba(${rgb},0)`);
   g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return cv;
 }
@@ -8935,7 +8962,7 @@ function tintLimb(p, rgb, a) {
   if (TINT.layer !== l) { TINT.layer = l; TINT.map.clear(); }
   const k = p.c + ',' + p.r + rgb; let cv = TINT.map.get(k);
   if (!cv) {
-    const s = l.cv.width / l.w, n = Math.max(2, Math.ceil(R * 2 * s)); cv = mkCanvas(n, n); const g = cv.getContext('2d');
+    const s = l.cv.width / l.w, n = Math.max(2, Math.ceil(R * 2 * s)); cv = gpuCanvas(n, n); const g = cv.getContext('2d');
     g.drawImage(l.cv, (l.x0 - cc.x + R) * s, (l.y0 - cc.y + R) * s);
     g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(${rgb},0.93)`; g.fillRect(0, 0, n, n);
     g.globalCompositeOperation = 'destination-in'; const m = g.createRadialGradient(n / 2, n / 2, n * 0.3, n / 2, n / 2, n / 2); m.addColorStop(0, '#000'); m.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = m; g.fillRect(0, 0, n, n);
@@ -10057,7 +10084,7 @@ function fgDrawArt(g, id, t, W, H, met) {   // one portrait into g (already scal
 const fgTileCache = {};
 function fgTileImg(id, met, dpr, w, h) {   // a tile's little portrait: drawn once, kept
   const key = `${id}${met ? 'm' : 'u'}${dpr}${w}`; let c = fgTileCache[key];
-  if (!c) { c = fgTileCache[key] = document.createElement('canvas'); c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); fgDrawArt(g, id, 1.2 + GUIDE_BY[id].name.length * 0.37, w, h, met); }
+  if (!c) { c = fgTileCache[key] = mkCanvas(Math.round(w * dpr), Math.round(h * dpr)); const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); fgDrawArt(g, id, 1.2 + GUIDE_BY[id].name.length * 0.37, w, h, met); }
   return c;
 }
 let fgRaf = 0, fgFrames = 0;
